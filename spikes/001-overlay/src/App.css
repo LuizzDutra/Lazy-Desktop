@@ -1,7 +1,13 @@
 * {box-sizing:border-box}
 body {margin:0;color:#f7f8f7;font:14px 'Segoe UI',sans-serif;user-select:none}
 main {--tone:#97eac6;background:#11191ef0;border:1px solid #ffffff35;border-radius:19px;padding:16px 19px;height:100vh}
-.active {--tone:#ffbe80;border-color:var(--tone)}
+.active {--tone:#ffbe80}
+.focused {border-color:var(--tone);box-shadow:inset 0 0 0 2px var(--tone)}
+.focused header span {color:var(--tone)}
+.editing {--tone:#c7aeff;border-style:dashed}
+section button + button {margin-left:6px}
+section button {padding:6px}
+.editing textarea {opacity:.5}
 header,section,footer {display:flex;align-items:center}
 header {cursor:move;font:600 12px Consolas;letter-spacing:2px;gap:6px}
 span,footer {color:#aebdc4}

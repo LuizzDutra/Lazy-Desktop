@@ -1,107 +1,92 @@
+mod controls;
+mod displays;
+mod focus;
 mod mode;
-use mode::Mode;
+use mode::{Action, Mode};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-#[cfg(windows)]
-mod focus {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, IsWindow, SetForegroundWindow,
-    };
-    pub fn current() -> isize {
-        unsafe { GetForegroundWindow() as isize }
+fn apply(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()> {
+    let next = mode.next(action);
+    if next.active() && !mode.active() {
+        focus::begin()?;
     }
-    pub fn restore(w: &tauri::WebviewWindow, previous: isize) -> tauri::Result<()> {
-        let target = previous as *mut _;
-        if previous != 0 && current() == w.hwnd()?.0 as isize {
-            unsafe {
-                if IsWindow(target) != 0 {
-                    SetForegroundWindow(target);
-                }
-            }
-        }
-        Ok(())
+    if !next.active() && mode.active() {
+        focus::release(w)?;
     }
-}
-
-struct Overlay {
-    mode: Mode,
-    #[cfg(windows)]
-    previous: isize,
-}
-impl Overlay {
-    fn apply(&mut self, w: &WebviewWindow, next: Mode) -> tauri::Result<()> {
-        let active = next == Mode::Interactive;
-        #[cfg(windows)]
-        if active {
-            self.previous = focus::current()
-        } else if self.mode == Mode::Interactive {
-            focus::restore(w, self.previous)?;
-        }
-        w.set_ignore_cursor_events(!active)?;
-        w.set_focusable(active)?;
-        if next == Mode::Hidden {
-            w.hide()?;
+    w.set_ignore_cursor_events(!next.active())?;
+    w.set_focusable(next.active())?;
+    if next == Mode::Hidden {
+        w.hide()?;
+    } else {
+        if action == Action::Recover {
+            displays::recover(w)?;
         } else {
-            if self.mode == Mode::Hidden {
-                w.show()?;
-            }
-            if active {
-                w.set_focus()?;
-            }
+            displays::ensure_visible(w)?;
         }
-        self.mode = next;
-        w.emit("interaction", active)
+        if *mode == Mode::Hidden {
+            w.show()?;
+        }
+        if next.active() {
+            w.set_focus()?;
+        }
     }
+    *mode = next;
+    w.emit("mode", format!("{next:?}"))
 }
-
-fn change(app: &AppHandle, key: Option<bool>) {
-    let Some(w) = app.get_webview_window("main") else {
-        return;
-    };
-    let state = app.state::<Mutex<Overlay>>();
-    let mut overlay = state.lock().unwrap();
-    let next = key.map_or(Mode::Passive, |k| overlay.mode.next(k));
-    if let Err(err) = overlay.apply(&w, next) {
-        eprintln!("Overlay failed: {err}");
-        app.exit(1)
-    }
-}
-#[tauri::command]
-fn passive(app: AppHandle) -> tauri::Result<()> {
+fn dispatch(app: &AppHandle, action: Action) {
     let handle = app.clone();
-    app.run_on_main_thread(move || change(&handle, None))
+    if let Err(e) = app.run_on_main_thread(move || {
+        let Some(w) = handle.get_webview_window("main") else {
+            return;
+        };
+        let state = handle.state::<Mutex<Mode>>();
+        let mut mode = state.lock().unwrap();
+        if let Err(e) = apply(&w, &mut mode, action) {
+            eprintln!("Overlay failed: {e}");
+            handle.exit(1);
+        }
+    }) {
+        eprintln!("Dispatch failed: {e}");
+    }
 }
 #[tauri::command]
-fn interactive(state: tauri::State<'_, Mutex<Overlay>>) -> bool {
-    state.lock().unwrap().mode == Mode::Interactive
+fn passive(app: AppHandle) {
+    dispatch(&app, Action::Release)
 }
-
+#[tauri::command]
+fn edit(app: AppHandle) {
+    dispatch(&app, Action::Edit)
+}
+#[tauri::command]
+fn current_mode(state: tauri::State<'_, Mutex<Mode>>) -> String {
+    format!("{:?}", *state.lock().unwrap())
+}
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .manage(Mutex::new(Overlay {
-            mode: Mode::Hidden,
-            #[cfg(windows)]
-            previous: 0,
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            dispatch(app, Action::Recover)
         }))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(Mutex::new(Mode::Hidden))
         .setup(|app| {
-            for (shortcut, key) in [("Ctrl+Shift+F9", true), ("Ctrl+Shift+F10", false)] {
-                app.global_shortcut()
-                    .on_shortcut(shortcut, move |app, _, event| {
-                        if event.state() == ShortcutState::Pressed {
-                            let handle = app.clone();
-                            let _ = app.run_on_main_thread(move || change(&handle, Some(key)));
-                        }
-                    })?;
-            }
-            let w = app.get_webview_window("main").unwrap();
-            w.set_position(tauri::LogicalPosition::new(32, 48))?;
-            change(app.handle(), None);
+            controls::install(app)?;
+            dispatch(app.handle(), Action::Recover);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![passive, interactive])
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. })
+                && let Some(w) = window.get_webview_window("main")
+            {
+                let _ = displays::ensure_visible(&w);
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            passive,
+            edit,
+            current_mode,
+            controls::shortcuts
+        ])
         .run(tauri::generate_context!())
-        .expect("Could not start overlay or register shortcuts");
+        .expect("Could not start overlay");
 }

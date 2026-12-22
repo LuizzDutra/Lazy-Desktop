@@ -1,31 +1,54 @@
-#[derive(Debug, PartialEq, Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    Toggle,
+    Visibility,
+    Edit,
+    Release,
+    Recover,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
     Passive,
     Interactive,
     Hidden,
+    Editing,
 }
 impl Mode {
-    pub fn next(self, interaction: bool) -> Self {
-        if !interaction && self != Self::Hidden {
-            Self::Hidden
-        } else if interaction && self != Self::Interactive {
-            Self::Interactive
-        } else {
-            Self::Passive
+    pub fn active(self) -> bool {
+        matches!(self, Self::Interactive | Self::Editing)
+    }
+    pub fn next(self, action: Action) -> Self {
+        use Action::*;
+        match action {
+            Toggle if !self.active() => Self::Interactive,
+            Visibility if self != Self::Hidden => Self::Hidden,
+            Edit if self == Self::Editing => Self::Interactive,
+            Edit => Self::Editing,
+            _ => Self::Passive,
         }
     }
 }
 #[test]
 fn interaction_round_trip() {
     use Mode::*;
-    assert_eq!(Passive.next(true), Interactive);
-    assert_eq!(Interactive.next(true), Passive);
+    assert_eq!(Passive.next(Action::Toggle), Interactive);
+    assert_eq!(Interactive.next(Action::Toggle), Passive);
 }
 #[test]
 fn hiding_disarms_input() {
     use Mode::*;
-    assert_eq!(Interactive.next(false), Hidden);
-    assert_eq!(Passive.next(false), Hidden);
-    assert_eq!(Hidden.next(false), Passive);
-    assert_eq!(Hidden.next(true), Interactive);
+    assert_eq!(Interactive.next(Action::Visibility), Hidden);
+    assert_eq!(Passive.next(Action::Visibility), Hidden);
+    assert_eq!(Hidden.next(Action::Visibility), Passive);
+    assert_eq!(Hidden.next(Action::Toggle), Interactive);
+}
+#[test]
+fn edit_and_recovery() {
+    use Action::*;
+    use Mode::*;
+    assert_eq!(Interactive.next(Edit), Editing);
+    assert_eq!(Editing.next(Edit), Interactive);
+    assert_eq!(Editing.next(Toggle), Passive);
+    assert_eq!(Hidden.next(Recover), Passive);
+    assert_eq!(Editing.next(Visibility), Hidden);
 }
