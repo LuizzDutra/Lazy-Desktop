@@ -4,6 +4,31 @@ import remarkGfm from "remark-gfm";
 import "./notes.css";
 
 type TextSelection = { start: number; end: number };
+type NoteFile = Pick<File, "name" | "arrayBuffer">;
+type PendingImport = { name: string; content: string };
+
+export const noteFileAccept = ".md,.markdown,.txt,text/markdown,text/plain";
+
+const noteFilePattern = /\.(md|markdown|txt)$/i;
+
+export async function readNoteFile(file: NoteFile): Promise<string> {
+  if (!noteFilePattern.test(file.name)) {
+    throw new Error(
+      "Unsupported file type. Choose a .md, .markdown or .txt file.",
+    );
+  }
+  let data: ArrayBuffer;
+  try {
+    data = await file.arrayBuffer();
+  } catch {
+    throw new Error(`Could not read ${file.name}.`);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(data);
+  } catch {
+    throw new Error(`${file.name} is not valid UTF-8 text.`);
+  }
+}
 
 const remarkPlugins = [remarkGfm];
 
@@ -38,11 +63,36 @@ export function MarkdownNote({
   onChange: (value: string) => void;
 }) {
   const [source, setSource] = useState(false);
+  const [pending, setPending] = useState<PendingImport | null>(null);
+  const [problem, setProblem] = useState("");
+  const [reading, setReading] = useState(false);
   const editing = interactive && source;
   const area = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const selection = useRef<TextSelection | null>(null);
   const restore = useRef(false);
   const composing = useRef(false);
+  const latest = useRef(text);
+  const request = useRef(0);
+
+  useLayoutEffect(() => {
+    latest.current = text;
+  }, [text]);
+
+  useEffect(() => {
+    if (interactive) return;
+    request.current += 1;
+    setReading(false);
+    setPending(null);
+    setProblem("");
+  }, [interactive]);
+
+  useEffect(
+    () => () => {
+      request.current += 1;
+    },
+    [],
+  );
 
   useLayoutEffect(() => {
     if (!editing) {
@@ -85,6 +135,50 @@ export function MarkdownNote({
     }
   };
 
+  const openFile = () => {
+    setProblem("");
+    picker.current?.click();
+  };
+
+  const choose = async (file: File) => {
+    const ticket = ++request.current;
+    setReading(true);
+    setProblem("");
+    setPending(null);
+    try {
+      const content = await readNoteFile(file);
+      if (ticket !== request.current) return;
+      if (latest.current.length > 0) {
+        setPending({ name: file.name, content });
+      } else {
+        onChange(content);
+      }
+    } catch (e) {
+      if (ticket !== request.current) return;
+      setProblem(
+        e instanceof Error && e.message
+          ? e.message
+          : "Could not open that file.",
+      );
+    } finally {
+      if (ticket === request.current) setReading(false);
+    }
+  };
+
+  const pick = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) void choose(file);
+  };
+
+  const accept = () => {
+    if (!pending) return;
+    const { content } = pending;
+    setPending(null);
+    setProblem("");
+    onChange(content);
+  };
+
   return (
     <div
       className={`ld-note ${
@@ -95,6 +189,16 @@ export function MarkdownNote({
         <div className="ld-note-bar">
           <button
             type="button"
+            className="ld-note-action"
+            title="Import a local Markdown or text file"
+            disabled={reading}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={openFile}
+          >
+            {reading ? "Reading…" : "Open file"}
+          </button>
+          <button
+            type="button"
             className="ld-note-toggle"
             title={editing ? "Show rendered preview" : "Edit Markdown source"}
             aria-pressed={editing}
@@ -103,7 +207,48 @@ export function MarkdownNote({
           >
             {editing ? "Preview" : "Edit"}
           </button>
+          <input
+            ref={picker}
+            className="ld-note-file"
+            type="file"
+            accept={noteFileAccept}
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(e) => pick(e.currentTarget)}
+          />
         </div>
+      )}
+      {interactive && pending && (
+        <div
+          className="ld-note-confirm"
+          role="group"
+          aria-label="Confirm file import"
+        >
+          <span>
+            Replace current note with <strong>{pending.name}</strong>?
+          </span>
+          <button
+            type="button"
+            className="ld-note-action"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={accept}
+          >
+            Replace
+          </button>
+          <button
+            type="button"
+            className="ld-note-action"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => setPending(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {interactive && problem && (
+        <p className="ld-note-error" role="alert">
+          {problem}
+        </p>
       )}
       {editing ? (
         <textarea

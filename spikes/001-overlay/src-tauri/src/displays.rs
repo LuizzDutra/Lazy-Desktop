@@ -2,12 +2,13 @@
 //!
 //! Every coordinate handled here is a physical pixel in the virtual desktop
 //! space, so monitors with negative origins and mixed DPI scales need no
-//! logical-pixel conversion.
+//! logical-pixel conversion. Placement and recovery use full physical monitor
+//! bounds rather than the work area, so the overlay covers the taskbar strip.
 
-use tauri::{PhysicalPosition, PhysicalRect, PhysicalSize, WebviewWindow};
+use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 
 /// Minimum physical width/height of the window that must overlap a monitor's
-/// work area for the window to count as reachable.
+/// full physical bounds for the window to count as reachable.
 const MIN_VISIBLE_WIDTH: i64 = 96;
 const MIN_VISIBLE_HEIGHT: i64 = 48;
 
@@ -38,13 +39,12 @@ impl Rect {
     }
 }
 
-fn work_rect(monitor: &tauri::Monitor) -> Rect {
-    let area: &PhysicalRect<i32, u32> = monitor.work_area();
+fn monitor_rect(position: &PhysicalPosition<i32>, size: &PhysicalSize<u32>) -> Rect {
     Rect::new(
-        area.position.x as i64,
-        area.position.y as i64,
-        area.size.width as i64,
-        area.size.height as i64,
+        position.x as i64,
+        position.y as i64,
+        size.width as i64,
+        size.height as i64,
     )
 }
 
@@ -105,16 +105,16 @@ fn clamp_to(area: Rect, window: Rect) -> (i64, i64) {
     (window.x.clamp(area.x, max_x), window.y.clamp(area.y, max_y))
 }
 
-/// Centers a window of the given physical size inside a monitor work area.
-/// Oversized windows are pinned to the work area's top-left corner.
+/// Centers a window of the given physical size inside a monitor's full bounds.
+/// Oversized windows are pinned to the bounds' top-left corner.
 fn primary_position(area: Rect, window_width: i64, window_height: i64) -> (i32, i32) {
     let x = area.x + (area.width - window_width).max(0) / 2;
     let y = area.y + (area.height - window_height).max(0) / 2;
     to_position(x, y)
 }
 
-/// Returns the physical position that brings the window into a monitor work
-/// area, or `None` when it is already visible or there are no monitors.
+/// Returns the physical position that brings the window into a monitor's full
+/// bounds, or `None` when it is already visible or there are no monitors.
 fn visible_position(window: Rect, areas: &[Rect]) -> Option<(i32, i32)> {
     if areas.is_empty() || is_visible(window, areas) {
         return None;
@@ -129,9 +129,9 @@ fn visible_position(window: Rect, areas: &[Rect]) -> Option<(i32, i32)> {
     }
 }
 
-/// Places the window centered in the primary monitor's work area using
-/// physical coordinates. Falls back to the first available monitor when no
-/// primary monitor is reported, and does nothing when no monitor exists.
+/// Places the window centered in the primary monitor's full physical bounds.
+/// Falls back to the first available monitor when no primary monitor is
+/// reported, and does nothing when no monitor exists.
 pub fn recover(w: &WebviewWindow) -> tauri::Result<()> {
     let monitor = match w.primary_monitor()? {
         Some(monitor) => monitor,
@@ -141,16 +141,23 @@ pub fn recover(w: &WebviewWindow) -> tauri::Result<()> {
         },
     };
     let size = w.outer_size()?;
-    let (x, y) = primary_position(work_rect(&monitor), size.width as i64, size.height as i64);
+    let (x, y) = primary_position(
+        monitor_rect(monitor.position(), monitor.size()),
+        size.width as i64,
+        size.height as i64,
+    );
     w.set_position(PhysicalPosition::new(x, y))
 }
 
-/// Moves the window back into the nearest monitor work area when too little of
-/// it overlaps any monitor. Windows already reachable on any monitor, including
-/// monitors at negative coordinates, are left untouched.
+/// Moves the window back into the nearest monitor's full bounds when too
+/// little of it overlaps any monitor. Windows already reachable on any
+/// monitor, including monitors at negative coordinates, are left untouched.
 pub fn ensure_visible(w: &WebviewWindow) -> tauri::Result<()> {
     let monitors = w.available_monitors()?;
-    let areas: Vec<Rect> = monitors.iter().map(work_rect).collect();
+    let areas: Vec<Rect> = monitors
+        .iter()
+        .map(|monitor| monitor_rect(monitor.position(), monitor.size()))
+        .collect();
     if areas.is_empty() {
         return Ok(());
     }
@@ -177,26 +184,45 @@ mod tests {
     const H: i64 = 270;
 
     #[test]
-    fn recover_centers_in_primary_work_area() {
-        assert_eq!(primary_position(area(0, 0, 1920, 1040), W, H), (776, 385));
-    }
-
-    #[test]
-    fn recover_respects_work_area_origin_and_size() {
-        // Top taskbar: work area starts at y=40 and is 1000 px tall.
-        assert_eq!(primary_position(area(0, 40, 1920, 1000), W, H), (776, 405));
-    }
-
-    #[test]
-    fn recover_centers_within_negative_origin_work_area() {
+    fn monitor_rect_uses_full_physical_bounds() {
         assert_eq!(
-            primary_position(area(-1920, -200, 1920, 1040), W, H),
-            (-1144, 185)
+            monitor_rect(
+                &PhysicalPosition::new(-1920, -200),
+                &PhysicalSize::new(1920, 1080)
+            ),
+            area(-1920, -200, 1920, 1080)
+        );
+        assert_eq!(
+            monitor_rect(&PhysicalPosition::new(0, 0), &PhysicalSize::new(1920, 1080)),
+            area(0, 0, 1920, 1080)
         );
     }
 
     #[test]
-    fn recover_pins_oversized_window_to_work_area_origin() {
+    fn recover_centers_on_full_monitor_bounds() {
+        // Probed geometry: 1920x1080 full monitor with a 60 px left taskbar
+        // work area (x=60, width 1860). Recovery must ignore the inset.
+        assert_eq!(primary_position(area(0, 0, 1920, 1080), W, H), (776, 405));
+    }
+
+    #[test]
+    fn recover_respects_monitor_origin_and_size() {
+        assert_eq!(
+            primary_position(area(1920, 0, 2560, 1440), W, H),
+            (3016, 585)
+        );
+    }
+
+    #[test]
+    fn recover_centers_within_negative_origin_monitor_bounds() {
+        assert_eq!(
+            primary_position(area(-1920, -200, 1920, 1080), W, H),
+            (-1144, 205)
+        );
+    }
+
+    #[test]
+    fn recover_pins_oversized_window_to_monitor_bounds_origin() {
         assert_eq!(primary_position(area(0, 0, 300, 200), W, H), (0, 0));
         assert_eq!(
             primary_position(area(-1920, -300, 300, 200), W, H),
@@ -206,13 +232,13 @@ mod tests {
 
     #[test]
     fn recover_uses_physical_geometry_of_scaled_monitor() {
-        // 150% monitor: 2560x1440 physical, work area 2560x1380.
-        assert_eq!(primary_position(area(0, 0, 2560, 1380), W, H), (1096, 555));
+        // 150% monitor: 2560x1440 physical full bounds.
+        assert_eq!(primary_position(area(0, 0, 2560, 1440), W, H), (1096, 585));
     }
 
     #[test]
     fn keeps_window_on_negative_coordinate_monitor() {
-        let areas = [area(0, 0, 1920, 1040), area(-1920, 0, 1920, 1040)];
+        let areas = [area(0, 0, 1920, 1080), area(-1920, 0, 1920, 1080)];
         let w = window(-1600, 100, W, H);
         assert!(is_visible(w, &areas));
         assert_eq!(visible_position(w, &areas), None);
@@ -220,21 +246,21 @@ mod tests {
 
     #[test]
     fn keeps_window_on_monitor_above_primary() {
-        let areas = [area(0, 0, 1920, 1040), area(0, -1080, 1920, 1080)];
+        let areas = [area(0, 0, 1920, 1080), area(0, -1080, 1920, 1080)];
         let w = window(100, -1000, W, H);
         assert_eq!(visible_position(w, &areas), None);
     }
 
     #[test]
     fn moves_window_off_right_edge_into_nearest_monitor() {
-        let areas = [area(0, 0, 1920, 1040), area(1920, 0, 2560, 1400)];
+        let areas = [area(0, 0, 1920, 1080), area(1920, 0, 2560, 1440)];
         let w = window(4600, 1275, W, H);
-        assert_eq!(visible_position(w, &areas), Some((4112, 1130)));
+        assert_eq!(visible_position(w, &areas), Some((4112, 1170)));
     }
 
     #[test]
     fn moves_window_after_monitor_removal_on_either_side() {
-        let areas = [area(0, 0, 1920, 1040)];
+        let areas = [area(0, 0, 1920, 1080)];
         assert_eq!(
             visible_position(window(2400, 200, W, H), &areas),
             Some((1552, 200))
@@ -245,23 +271,23 @@ mod tests {
         );
         assert_eq!(
             visible_position(window(2400, 2000, W, H), &areas),
-            Some((1552, 770))
+            Some((1552, 810))
         );
     }
 
     #[test]
-    fn pushes_window_below_work_area_up() {
-        let areas = [area(0, 0, 1920, 1040)];
+    fn pushes_window_below_monitor_bounds_up() {
+        let areas = [area(0, 0, 1920, 1080)];
         assert_eq!(
-            visible_position(window(100, 1000, W, H), &areas),
-            Some((100, 770))
+            visible_position(window(100, 1050, W, H), &areas),
+            Some((100, 810))
         );
     }
 
     #[test]
     fn keeps_partial_overhang_with_enough_visible_area() {
-        let areas = [area(0, 0, 1920, 1040)];
-        // 140 px of height remain inside the work area (>= 48).
+        let areas = [area(0, 0, 1920, 1080)];
+        // 180 px of height remain inside the monitor bounds (>= 48).
         assert_eq!(visible_position(window(100, 900, W, H), &areas), None);
         // Exactly 96 px of width remain visible: still reachable.
         assert_eq!(visible_position(window(1824, 100, W, H), &areas), None);
@@ -273,8 +299,16 @@ mod tests {
     }
 
     #[test]
+    fn counts_taskbar_strip_toward_visibility() {
+        // Full monitor bounds start at x=0; a work area inset by a 60 px left
+        // taskbar would leave only 58 px visible and force a move.
+        let areas = [area(0, 0, 1920, 1080)];
+        assert_eq!(visible_position(window(-250, 100, W, H), &areas), None);
+    }
+
+    #[test]
     fn moves_window_with_too_little_visible_area_back_inside() {
-        let areas = [area(0, 0, 1920, 1040)];
+        let areas = [area(0, 0, 1920, 1080)];
         // Only 38 px overlap on the left.
         assert_eq!(
             visible_position(window(-330, 100, W, H), &areas),
@@ -289,14 +323,14 @@ mod tests {
 
     #[test]
     fn window_straddling_monitors_is_kept_when_reachable() {
-        let areas = [area(0, 0, 1920, 1040), area(1920, 0, 2560, 1400)];
+        let areas = [area(0, 0, 1920, 1080), area(1920, 0, 2560, 1440)];
         let w = window(1840, 100, W, H);
         assert_eq!(visible_position(w, &areas), None);
     }
 
     #[test]
     fn chooses_nearest_monitor_across_virtual_desktop_gap() {
-        let areas = [area(-3840, 0, 1920, 1040), area(0, 0, 1920, 1040)];
+        let areas = [area(-3840, 0, 1920, 1080), area(0, 0, 1920, 1080)];
         // x in (-1920..0): closer to the monitor starting at 0.
         assert_eq!(
             visible_position(window(-1000, 100, W, H), &areas),
@@ -305,13 +339,13 @@ mod tests {
         // x inside the left monitor but below both: snaps up inside the left.
         assert_eq!(
             visible_position(window(-3000, 1500, W, H), &areas),
-            Some((-3000, 770))
+            Some((-3000, 810))
         );
     }
 
     #[test]
-    fn handles_window_larger_than_remaining_work_area() {
-        let areas = [area(0, 0, 1920, 1040)];
+    fn handles_window_larger_than_remaining_monitor_bounds() {
+        let areas = [area(0, 0, 1920, 1080)];
         // 50x50 sliver visible -> too small; oversized window pins to origin.
         assert_eq!(
             visible_position(window(-1950, -1150, 2000, 1200), &areas),

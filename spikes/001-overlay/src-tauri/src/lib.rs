@@ -1,3 +1,4 @@
+mod buttons;
 mod controls;
 mod displays;
 mod focus;
@@ -11,6 +12,9 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 fn apply(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()> {
     let next = mode.next(action);
+    if next != Mode::Passive {
+        buttons::clear();
+    }
     if next.active() && !mode.active() {
         focus::begin()?;
     }
@@ -101,6 +105,7 @@ pub fn run() {
             storage::load_layout,
             storage::save_layout,
             surface::hit_regions,
+            buttons::passive_buttons,
             terminal::term_start,
             terminal::term_input,
             terminal::term_stop,

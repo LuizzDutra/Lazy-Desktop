@@ -2,7 +2,14 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type View = { x: number; y: number; z: number };
 export const origin = { x: 0, y: 0, z: 1 };
 export const themes = ["Lagoon", "Ember", "Iris"] as const;
-export const kinds = ["note", "markdown", "clock", "terminal"] as const;
+export const kinds = [
+  "note",
+  "markdown",
+  "clock",
+  "terminal",
+  "interaction",
+  "hide",
+] as const;
 export type Kind = (typeof kinds)[number];
 export type Card = Rect & {
   kind?: Kind;
@@ -51,8 +58,8 @@ export function decode(raw: string): Layout {
     typeof c.title === "string" &&
     typeof c.text === "string" &&
     [c.x, c.y, c.w, c.h, c.opacity].every(Number.isFinite) &&
-    c.w >= 240 &&
-    c.h >= 150 &&
+    c.w >= minimum(c.kind).w &&
+    c.h >= minimum(c.kind).h &&
     c.opacity >= 25 &&
     c.opacity <= 100;
   if (
@@ -102,4 +109,46 @@ export function zoom(view: View, x: number, y: number, target: number): View {
     y: y - ((y - view.y) * z) / view.z,
     z,
   };
+}
+export const isAction = (kind?: Kind) =>
+  kind === "interaction" || kind === "hide";
+export const minimum = (kind?: Kind) =>
+  isAction(kind) ? { w: 76, h: 32 } : { w: 240, h: 150 };
+
+// Only exposed pieces of a button can intercept clicks while the canvas is passive.
+export function targets(
+  cards: (Rect & { kind?: Kind })[],
+  width: number,
+  height: number,
+) {
+  const result: [number, number, number, number, boolean][] = [];
+  for (const [index, c] of cards.entries()) {
+    if (!isAction(c.kind)) continue;
+    let pieces = [
+      [
+        Math.max(c.x, 0),
+        Math.max(c.y, 0),
+        Math.min(width, c.x + c.w),
+        Math.min(height, c.y + c.h),
+      ],
+    ];
+    for (const cover of cards.slice(index + 1)) {
+      pieces = pieces.flatMap(([l, t, r, b]) => {
+        const x = Math.max(l, cover.x),
+          y = Math.max(t, cover.y),
+          end = Math.min(r, cover.x + cover.w),
+          bottom = Math.min(b, cover.y + cover.h);
+        if (end <= x || bottom <= y) return [[l, t, r, b]];
+        return [
+          [l, t, r, y],
+          [l, bottom, r, b],
+          [l, y, x, bottom],
+          [end, y, r, bottom],
+        ].filter(([a, b, c, d]) => c > a && d > b);
+      });
+    }
+    for (const [l, t, r, b] of pieces)
+      if (r > l && b > t) result.push([l, t, r - l, b - t, c.kind === "hide"]);
+  }
+  return result;
 }

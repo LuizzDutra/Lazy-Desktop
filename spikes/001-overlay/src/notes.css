@@ -22,12 +22,15 @@
 .ld-note-bar {
   display: flex;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 6px;
   padding: 6px 10px 0;
 }
 
-.ld-note-toggle {
+.ld-note-toggle,
+.ld-note-action {
   border: 1px solid #ffffff24;
   border-radius: 7px;
   background: #ffffff0e;
@@ -37,13 +40,59 @@
   cursor: pointer;
 }
 
-.ld-note-toggle:hover {
+.ld-note-toggle:hover,
+.ld-note-action:hover {
   background: #ffffff21;
 }
 
-.ld-note-toggle:focus-visible {
+.ld-note-toggle:focus-visible,
+.ld-note-action:focus-visible {
   outline: 1px solid var(--accent, #83ebc1);
   outline-offset: 1px;
+}
+
+.ld-note-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ld-note-action:disabled:hover {
+  background: #ffffff0e;
+}
+
+.ld-note-file {
+  display: none;
+}
+
+.ld-note-confirm {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  border-bottom: 1px solid #ffffff14;
+  background: #ffffff0a;
+  color: #e8eef5;
+  font: 500 12px/1.35 "Segoe UI", sans-serif;
+  padding: 6px 10px 8px;
+}
+
+.ld-note-confirm > span {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ld-note-error {
+  flex-shrink: 0;
+  margin: 0;
+  border-bottom: 1px solid #ffb4ab33;
+  background: #4a1d1d66;
+  color: #ffc9c2;
+  font: 500 12px/1.4 "Segoe UI", sans-serif;
+  padding: 6px 10px 7px;
+  overflow-wrap: anywhere;
 }
 
 .ld-note-preview {

@@ -1,8 +1,9 @@
 //! Canvas bounds and click routing for the overlay window.
 //!
-//! Placement uses physical pixels from the monitor work area. Hit regions are
-//! supplied by the canvas in CSS pixels and scaled by the window's current
-//! scale factor before reaching the native window.
+//! Placement uses full physical monitor bounds, including the taskbar strip and
+//! monitors with negative origins. Hit regions are supplied by the canvas in CSS
+//! pixels and scaled by the window's current scale factor before reaching the
+//! native window.
 
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 
@@ -63,18 +64,17 @@ fn scale_rects(rects: &[[f64; 4]], scale: f64) -> Vec<[i32; 4]> {
         .collect()
 }
 
-fn area_of(monitor: &tauri::Monitor) -> Area {
-    let work = monitor.work_area();
+fn area_of(position: &PhysicalPosition<i32>, size: &PhysicalSize<u32>) -> Area {
     Area {
-        x: work.position.x,
-        y: work.position.y,
-        width: work.size.width,
-        height: work.size.height,
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
     }
 }
 
-/// Fits the overlay to the primary monitor (when `primary`) or the monitor it
-/// is currently on, using physical coordinates. Does nothing when no monitor
+/// Fits the overlay to the full physical bounds of the primary monitor (when
+/// `primary`) or the monitor it is currently on. Does nothing when no monitor
 /// is available.
 pub fn place(w: &WebviewWindow, primary: bool) -> tauri::Result<()> {
     let monitor = if primary {
@@ -88,7 +88,7 @@ pub fn place(w: &WebviewWindow, primary: bool) -> tauri::Result<()> {
     let Some(monitor) = monitor else {
         return Ok(());
     };
-    let area = area_of(&monitor);
+    let area = area_of(monitor.position(), monitor.size());
     let (target_pos, target_size) = target(area);
     let (resize, reposition) = planned_writes(area, w.outer_position()?, w.outer_size()?);
     if resize {
@@ -184,18 +184,33 @@ mod tests {
     }
 
     #[test]
-    fn target_uses_physical_work_area() {
+    fn area_of_uses_full_monitor_bounds_for_negative_origin() {
+        let position = PhysicalPosition::new(-1920, -200);
+        let size = PhysicalSize::new(1920, 1080);
+        assert_eq!(
+            area_of(&position, &size),
+            Area {
+                x: -1920,
+                y: -200,
+                width: 1920,
+                height: 1080,
+            }
+        );
+    }
+
+    #[test]
+    fn target_uses_full_physical_monitor_bounds() {
         let area = Area {
             x: -1920,
-            y: 40,
+            y: -200,
             width: 1920,
-            height: 1000,
+            height: 1080,
         };
         assert_eq!(
             target(area),
             (
-                PhysicalPosition::new(-1920, 40),
-                PhysicalSize::new(1920, 1000)
+                PhysicalPosition::new(-1920, -200),
+                PhysicalSize::new(1920, 1080)
             )
         );
     }

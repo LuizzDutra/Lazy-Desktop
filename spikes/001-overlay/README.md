@@ -25,15 +25,16 @@ Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click
 
 ## Widgets
 
-In **Edit**, choose **+ Add widget** and select Note, Markdown, Terminal or Clock. Select **Done** to interact. Existing plain notes stay editable as before.
+In **Edit**, choose **+ Add widget** and select a widget or action button. Select **Done** to interact. Existing plain notes stay editable as before.
 
 - **Terminal:** Select **Start shell** to open a local PowerShell session on Windows. It starts in your home folder without loading your PowerShell profile. You can run `hermes` there if it is on your PATH. Escape goes to the focused terminal; use the global shortcut or **Release** to return to the other app. Hiding the overlay or changing workspaces leaves the shell running. `exit`, **Stop** followed by confirmation, removing the terminal or quitting the app ends the session. On restart the layout returns, not the running process. Terminal output isn't stored in the layout database. Shells and commands can still keep their own history. Run only commands you trust.
-- **Markdown:** Write Markdown and preview formatted text. Content uses the same local storage as plain notes.
+- **Interact / Release button** and **Hide button**: Drag the button face in Edit mode and resize from the bottom right. Select Done to use it. On Windows these buttons remain clickable when the rest of the overlay passes clicks through. Interact switches to Release when active. Hide hides everything, including the buttons; restore from the tray or with the visibility shortcut.
+- **Markdown:** Select **Open file** to import a UTF-8 `.md`, `.markdown` or `.txt` file. Confirm before replacing existing text. Changes autosave to the workspace, not to the original file.
 - **Clock:** Local time and date, updated by the minute.
 
 ## Canvas design
 
-The canvas uses pointer capture and a shared CSS transform rather than React Flow. This workspace needs rectangles, not graph connections. A single coordinate system also makes it possible to pass visible widget bounds to Windows for interactive click routing. Edit mode uses the whole work area. No frame loop runs when idle. Compare separate windows if frame-time or input problems appear with the larger surface.
+The canvas uses pointer capture and a shared CSS transform rather than React Flow. This workspace needs rectangles, not graph connections. A single coordinate system also makes it possible to pass visible widget bounds to Windows for interactive click routing. Edit mode uses the full monitor, including the strip reserved for the taskbar. No frame loop runs when idle. Compare separate windows if frame-time or input problems appear with the larger surface.
 
 ## PoE 2 field test
 

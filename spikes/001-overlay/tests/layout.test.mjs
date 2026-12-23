@@ -45,3 +45,30 @@ test("zoom keeps the point under the cursor fixed", () => {
   const v = layout.zoom({ x: -50, y: 20, z: 0.5 }, 150, 70, 1);
   assert.deepEqual(v, { x: -250, y: -30, z: 1 });
 });
+test("compact action cards round-trip without shrinking ordinary widgets", () => {
+  const space = layout.createSpace("Controls");
+  const card = space.cards[0];
+  const load = () =>
+    layout.decode(
+      JSON.stringify({ version: 1, active: space.id, spaces: [space] }),
+    );
+  for (const kind of ["interaction", "hide"]) {
+    Object.assign(card, { kind, w: 88, h: 32 });
+    assert.equal(load().spaces[0].cards[0].kind, kind);
+    card.h = 10;
+    assert.throws(load);
+  }
+  Object.assign(card, { kind: "terminal", h: 32 });
+  assert.throws(load);
+});
+test("passive targets exclude overlap with higher cards and viewport edges", () => {
+  const rects = [
+    { kind: "interaction", x: -10, y: 0, w: 110, h: 50 },
+    { kind: "note", x: 40, y: 0, w: 80, h: 50 },
+    { kind: "hide", x: 90, y: 0, w: 80, h: 50 },
+  ];
+  assert.deepEqual(layout.targets(rects, 130, 40), [
+    [0, 0, 40, 40, false],
+    [90, 0, 40, 40, true],
+  ]);
+});

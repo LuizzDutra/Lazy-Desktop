@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   createSpace,
+  minimum,
+  isAction,
+  targets,
   decode,
   fit,
   note,
@@ -184,6 +187,18 @@ function Workspace({
     if (innerWidth > 0 && innerHeight > 0 && (recover || outside)) fitAll();
   }, [revision, doc.active]);
   useLayoutEffect(() => {
+    if (mode === "Passive") {
+      const bounds = cards.map((c) => ({
+        kind: c.kind,
+        x: view.x + c.x * view.z,
+        y: view.y + c.y * view.z,
+        w: c.w * view.z,
+        h: c.h * view.z,
+      }));
+      void invoke("passive_buttons", {
+        buttons: targets(bounds, innerWidth, innerHeight),
+      }).catch(console.error);
+    }
     if (mode !== "Interactive") {
       void invoke("hit_regions", { rects: null });
       return;
@@ -202,7 +217,7 @@ function Workspace({
     keys,
     status.startsWith("Save failed"),
     view,
-    cards.map((c) => [c.x, c.y, c.w, c.h].join(",")).join(";"),
+    cards.map((c) => [c.kind, c.x, c.y, c.w, c.h].join(",")).join(";"),
   ]);
   function begin(e: React.PointerEvent, card?: Card, resize = false) {
     if (!editing || e.button !== 0) return;
@@ -231,8 +246,8 @@ function Workspace({
         c.id,
         g.resize
           ? {
-              w: Math.max(240, c.w + dx / view.z),
-              h: Math.max(150, c.h + dy / view.z),
+              w: Math.max(minimum(c.kind).w, c.w + dx / view.z),
+              h: Math.max(minimum(c.kind).h, c.h + dy / view.z),
             }
           : { x: c.x + dx / view.z, y: c.y + dy / view.z },
       );
@@ -254,13 +269,18 @@ function Workspace({
       note: [336, 220, "Note"],
       markdown: [440, 340, "Markdown"],
       terminal: [800, 480, "Terminal"],
+      interaction: [132, 46, "Interact"],
+      hide: [108, 46, "Hide"],
       clock: [280, 170, "Clock"],
     } as const;
     const [w, h, label] = spec[kind];
     card.kind = kind;
     card.title = `${label} ${cards.filter((c) => (c.kind ?? "note") === kind).length + 1}`;
-    card.w = Math.max(240, Math.min(w, (innerWidth - 48) / view.z));
-    card.h = Math.max(150, Math.min(h, (innerHeight - 148) / view.z));
+    card.w = Math.max(minimum(kind).w, Math.min(w, (innerWidth - 48) / view.z));
+    card.h = Math.max(
+      minimum(kind).h,
+      Math.min(h, (innerHeight - 148) / view.z),
+    );
     card.x = (innerWidth / 2 - view.x) / view.z - card.w / 2 + offset;
     card.y =
       (innerHeight / 2 - view.y) / view.z - card.h / 2 + Math.min(offset, 40);
@@ -308,86 +328,144 @@ function Workspace({
                 opacity: c.opacity / 100,
               }}
             >
-              <header onPointerDown={(e) => begin(e, c)}>
-                <i />
-                {editing ? (
-                  <input
-                    aria-label="Widget title"
-                    maxLength={48}
-                    value={c.title}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onChange={(e) => update(c.id, { title: e.target.value })}
-                  />
-                ) : (
-                  <strong>{c.title || "Untitled"}</strong>
-                )}
-                {editing && (
+              {isAction(c.kind) ? (
+                <>
                   <button
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() =>
-                      remove === c.id
-                        ? change({ cards: cards.filter((a) => a !== c) })
-                        : confirmRemove(c.id)
-                    }
+                    className="action-face"
+                    onPointerDown={(e) => begin(e, c)}
+                    onClick={() => {
+                      if (mode === "Interactive")
+                        void (c.kind === "hide"
+                          ? invoke("toggle_visibility")
+                          : release());
+                    }}
                   >
-                    {remove === c.id
-                      ? c.kind === "terminal"
-                        ? "End & remove"
-                        : "Confirm remove"
-                      : "×"}
+                    {c.kind === "hide"
+                      ? "Hide"
+                      : editing
+                        ? "Interact / Release"
+                        : active
+                          ? "Release"
+                          : "Interact"}
                   </button>
-                )}
-              </header>
-              {c.kind === "clock" ? (
-                <Clock visible={s === space && mode !== "Hidden"} />
-              ) : c.kind === "terminal" ? (
-                <Suspense fallback={<small>Loading terminal…</small>}>
-                  <Shell interactive={s === space && mode === "Interactive"} />
-                </Suspense>
-              ) : c.kind === "markdown" ? (
-                <MarkdownNote
-                  text={c.text}
-                  interactive={s === space && mode === "Interactive"}
-                  onChange={(text) => update(c.id, { text })}
-                />
+                  {editing && (
+                    <>
+                      <button
+                        className="action-remove"
+                        aria-label={
+                          remove === c.id ? "Confirm remove" : "Remove button"
+                        }
+                        title={
+                          remove === c.id ? "Confirm remove" : "Remove button"
+                        }
+                        onClick={() =>
+                          remove === c.id
+                            ? change({ cards: cards.filter((a) => a !== c) })
+                            : confirmRemove(c.id)
+                        }
+                      >
+                        {remove === c.id ? "✓" : "×"}
+                      </button>
+                      <button
+                        className="resize"
+                        aria-label="Resize"
+                        onPointerDown={(e) => begin(e, c, true)}
+                      >
+                        ◢
+                      </button>
+                    </>
+                  )}
+                </>
               ) : (
-                <textarea
-                  aria-label={c.title || "Note"}
-                  readOnly={mode !== "Interactive"}
-                  placeholder="Write a note…"
-                  value={c.text}
-                  onChange={(e) => update(c.id, { text: e.target.value })}
-                />
-              )}
-              {editing && (
-                <footer>
-                  <button
-                    title="Send to back"
-                    onClick={() =>
-                      change({ cards: [c, ...cards.filter((a) => a !== c)] })
-                    }
-                  >
-                    Back
-                  </button>
-                  <input
-                    aria-label="Opacity"
-                    type="range"
-                    min="25"
-                    max="100"
-                    value={c.opacity}
-                    onChange={(e) =>
-                      update(c.id, { opacity: Number(e.target.value) })
-                    }
-                  />
-                  {c.opacity}%
-                  <button
-                    className="resize"
-                    aria-label="Resize"
-                    onPointerDown={(e) => begin(e, c, true)}
-                  >
-                    ◢
-                  </button>
-                </footer>
+                <>
+                  <header onPointerDown={(e) => begin(e, c)}>
+                    <i />
+                    {editing ? (
+                      <input
+                        aria-label="Widget title"
+                        maxLength={48}
+                        value={c.title}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          update(c.id, { title: e.target.value })
+                        }
+                      />
+                    ) : (
+                      <strong>{c.title || "Untitled"}</strong>
+                    )}
+                    {editing && (
+                      <button
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() =>
+                          remove === c.id
+                            ? change({ cards: cards.filter((a) => a !== c) })
+                            : confirmRemove(c.id)
+                        }
+                      >
+                        {remove === c.id
+                          ? c.kind === "terminal"
+                            ? "End & remove"
+                            : "Confirm remove"
+                          : "×"}
+                      </button>
+                    )}
+                  </header>
+                  {c.kind === "clock" ? (
+                    <Clock visible={s === space && mode !== "Hidden"} />
+                  ) : c.kind === "terminal" ? (
+                    <Suspense fallback={<small>Loading terminal…</small>}>
+                      <Shell
+                        interactive={s === space && mode === "Interactive"}
+                      />
+                    </Suspense>
+                  ) : c.kind === "markdown" ? (
+                    <MarkdownNote
+                      text={c.text}
+                      interactive={s === space && mode === "Interactive"}
+                      onChange={(text) => update(c.id, { text })}
+                    />
+                  ) : (
+                    <textarea
+                      aria-label={c.title || "Note"}
+                      readOnly={mode !== "Interactive"}
+                      placeholder="Write a note…"
+                      value={c.text}
+                      onChange={(e) => update(c.id, { text: e.target.value })}
+                    />
+                  )}
+                  {editing && (
+                    <footer>
+                      <button
+                        title="Send to back"
+                        onClick={() =>
+                          change({
+                            cards: [c, ...cards.filter((a) => a !== c)],
+                          })
+                        }
+                      >
+                        Back
+                      </button>
+                      <input
+                        aria-label="Opacity"
+                        type="range"
+                        min="25"
+                        max="100"
+                        value={c.opacity}
+                        onChange={(e) =>
+                          update(c.id, { opacity: Number(e.target.value) })
+                        }
+                      />
+                      {c.opacity}%
+                      <button
+                        className="resize"
+                        aria-label="Resize"
+                        onPointerDown={(e) => begin(e, c, true)}
+                      >
+                        ◢
+                      </button>
+                    </footer>
+                  )}
+                </>
               )}
             </article>
           ))}
@@ -422,6 +500,8 @@ function Workspace({
                 <option value="markdown">Markdown</option>
                 <option value="terminal">Terminal</option>
                 <option value="clock">Clock</option>
+                <option value="interaction">Interact / Release button</option>
+                <option value="hide">Hide button</option>
               </select>
               <select
                 aria-label="Theme"
