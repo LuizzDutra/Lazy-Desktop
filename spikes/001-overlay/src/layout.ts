@@ -2,7 +2,10 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type View = { x: number; y: number; z: number };
 export const origin = { x: 0, y: 0, z: 1 };
 export const themes = ["Lagoon", "Ember", "Iris"] as const;
+export const kinds = ["note", "markdown", "clock", "terminal"] as const;
+export type Kind = (typeof kinds)[number];
 export type Card = Rect & {
+  kind?: Kind;
   id: string;
   title: string;
   text: string;
@@ -44,6 +47,7 @@ export function decode(raw: string): Layout {
     typeof id === "string" && id.length > 0 && !ids.has(id) && !!ids.add(id);
   const valid = (c: Card) =>
     unique(c.id) &&
+    (c.kind === undefined || kinds.includes(c.kind)) &&
     typeof c.title === "string" &&
     typeof c.text === "string" &&
     [c.x, c.y, c.w, c.h, c.opacity].every(Number.isFinite) &&

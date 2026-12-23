@@ -4,6 +4,7 @@ mod focus;
 mod mode;
 mod storage;
 mod surface;
+mod terminal;
 use mode::{Action, Mode};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -57,6 +58,10 @@ fn dispatch(app: &AppHandle, action: Action) {
     }
 }
 #[tauri::command]
+fn toggle_visibility(app: AppHandle) {
+    dispatch(&app, Action::Visibility)
+}
+#[tauri::command]
 fn passive(app: AppHandle) {
     dispatch(&app, Action::Release)
 }
@@ -74,6 +79,7 @@ pub fn run() {
             dispatch(app, Action::Recover)
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(terminal::Sessions::default())
         .manage(Mutex::new(Mode::Hidden))
         .setup(|app| {
             controls::install(app)?;
@@ -88,14 +94,24 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            toggle_visibility,
             passive,
             edit,
             current_mode,
             storage::load_layout,
             storage::save_layout,
             surface::hit_regions,
+            terminal::term_start,
+            terminal::term_input,
+            terminal::term_stop,
+            terminal::term_resize,
             controls::shortcuts
         ])
-        .run(tauri::generate_context!())
-        .expect("Could not start overlay");
+        .build(tauri::generate_context!())
+        .expect("Could not start overlay")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<terminal::Sessions>().shutdown();
+            }
+        });
 }

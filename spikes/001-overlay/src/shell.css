@@ -1,0 +1,48 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  background: #10161d;
+  margin: 2px;
+  border-radius: 0 0 12px 12px;
+  overflow: hidden;
+}
+.shell-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  font: 12px Consolas;
+  color: var(--accent);
+}
+.shell-tools span {
+  margin-right: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shell-tools button {
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.shell-host {
+  flex: 1;
+  min-height: 0;
+  margin: 3px 8px 8px;
+  overflow: hidden;
+  user-select: text;
+}
+.shell-host .xterm {
+  height: 100%;
+}
+.shell-host textarea {
+  padding: 0;
+  border: 0;
+}
+.shell [role="alert"] {
+  font-size: 12px;
+  color: #ffaf98;
+  overflow: auto;
+  padding: 5px;
+}

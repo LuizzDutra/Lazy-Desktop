@@ -28,6 +28,19 @@ test("fit keeps negative and far-away cards inside the work area, below controls
     assert.ok(x + (c.x + c.w) * z <= 800 && y + (c.y + c.h) * z <= 600);
   }
 });
+test("legacy notes load and new widget types are validated", () => {
+  const s = layout.createSpace("Main");
+  const doc = { version: 1, active: s.id, spaces: [s] };
+  const read = () => layout.decode(JSON.stringify(doc));
+  delete s.cards[0].kind;
+  assert.equal(read().spaces[0].cards[0].text, "");
+  for (const kind of ["markdown", "clock", "terminal"]) {
+    s.cards[0].kind = kind;
+    assert.equal(read().spaces[0].cards[0].kind, kind);
+  }
+  s.cards[0].kind = "unsupported";
+  assert.throws(read);
+});
 test("zoom keeps the point under the cursor fixed", () => {
   const v = layout.zoom({ x: -50, y: 20, z: 0.5 }, 150, 70, 1);
   assert.deepEqual(v, { x: -250, y: -30, z: 1 });

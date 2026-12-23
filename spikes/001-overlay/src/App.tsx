@@ -11,9 +11,13 @@ import {
   type Layout,
   type Space,
   type Card,
+  type Kind,
   type View,
 } from "./layout";
 import "./App.css";
+import { lazy, Suspense } from "react";
+import { Clock, MarkdownNote } from "./Notes";
+const Shell = lazy(() => import("./Shell"));
 
 const win = getCurrentWindow();
 const release = () => invoke("passive");
@@ -58,7 +62,11 @@ export default function App() {
       .catch((e) => fail(String(e)));
     const sync = () => focus(document.hasFocus());
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") void release();
+      if (
+        e.key === "Escape" &&
+        !(e.target instanceof Element && e.target.closest(".xterm"))
+      )
+        void release();
     };
     window.addEventListener("focus", sync);
     window.addEventListener("blur", sync);
@@ -235,13 +243,27 @@ function Workspace({
       setDoc((d) => ({ ...d }));
     }
   };
-  function add() {
+  function add(kind: Kind) {
     const offset = (cards.length % 5) * 26;
     const card = note(
       (innerWidth / 2 - view.x) / view.z - 168 + offset,
       (innerHeight / 2 - view.y) / view.z - 110 + offset,
       cards.length + 1,
     );
+    const spec = {
+      note: [336, 220, "Note"],
+      markdown: [440, 340, "Markdown"],
+      terminal: [800, 480, "Terminal"],
+      clock: [280, 170, "Clock"],
+    } as const;
+    const [w, h, label] = spec[kind];
+    card.kind = kind;
+    card.title = `${label} ${cards.filter((c) => (c.kind ?? "note") === kind).length + 1}`;
+    card.w = Math.max(240, Math.min(w, (innerWidth - 48) / view.z));
+    card.h = Math.max(150, Math.min(h, (innerHeight - 148) / view.z));
+    card.x = (innerWidth / 2 - view.x) / view.z - card.w / 2 + offset;
+    card.y =
+      (innerHeight / 2 - view.y) / view.z - card.h / 2 + Math.min(offset, 40);
     change({ cards: [...cards, card] });
   }
   const problem = status.startsWith("Save failed");
@@ -275,6 +297,7 @@ function Workspace({
         >
           {s.cards.map((c, index) => (
             <article
+              data-kind={c.kind ?? "note"}
               key={c.id}
               style={{
                 left: c.x,
@@ -289,7 +312,7 @@ function Workspace({
                 <i />
                 {editing ? (
                   <input
-                    aria-label="Note title"
+                    aria-label="Widget title"
                     maxLength={48}
                     value={c.title}
                     onPointerDown={(e) => e.stopPropagation()}
@@ -307,17 +330,35 @@ function Workspace({
                         : confirmRemove(c.id)
                     }
                   >
-                    {remove === c.id ? "Confirm remove" : "×"}
+                    {remove === c.id
+                      ? c.kind === "terminal"
+                        ? "End & remove"
+                        : "Confirm remove"
+                      : "×"}
                   </button>
                 )}
               </header>
-              <textarea
-                aria-label={c.title || "Note"}
-                readOnly={mode !== "Interactive"}
-                placeholder="Write a note…"
-                value={c.text}
-                onChange={(e) => update(c.id, { text: e.target.value })}
-              />
+              {c.kind === "clock" ? (
+                <Clock visible={s === space && mode !== "Hidden"} />
+              ) : c.kind === "terminal" ? (
+                <Suspense fallback={<small>Loading terminal…</small>}>
+                  <Shell interactive={s === space && mode === "Interactive"} />
+                </Suspense>
+              ) : c.kind === "markdown" ? (
+                <MarkdownNote
+                  text={c.text}
+                  interactive={s === space && mode === "Interactive"}
+                  onChange={(text) => update(c.id, { text })}
+                />
+              ) : (
+                <textarea
+                  aria-label={c.title || "Note"}
+                  readOnly={mode !== "Interactive"}
+                  placeholder="Write a note…"
+                  value={c.text}
+                  onChange={(e) => update(c.id, { text: e.target.value })}
+                />
+              )}
               {editing && (
                 <footer>
                   <button
@@ -369,7 +410,19 @@ function Workspace({
           {editing && (
             <>
               <button onClick={() => setName("")}>New workspace</button>
-              <button onClick={add}>Add note</button>
+              <select
+                value=""
+                aria-label="Add widget"
+                onChange={(e) => add(e.target.value as Kind)}
+              >
+                <option value="" disabled>
+                  + Add widget
+                </option>
+                <option value="note">Note</option>
+                <option value="markdown">Markdown</option>
+                <option value="terminal">Terminal</option>
+                <option value="clock">Clock</option>
+              </select>
               <select
                 aria-label="Theme"
                 value={space.theme}
@@ -396,7 +449,10 @@ function Workspace({
           <button className="primary" onClick={() => invoke("edit")}>
             {editing ? "Done" : "Edit"}
           </button>
-          <button onClick={release}>Release · Esc</button>
+          <button onClick={() => invoke("toggle_visibility")}>Hide</button>
+          <button title={keys} onClick={release}>
+            Release
+          </button>
           {editing && !problem && <small>{status}</small>}
         </nav>
       )}
