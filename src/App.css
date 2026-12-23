@@ -158,6 +158,18 @@ aside {
 form {
   top: 74px;
 }
+.delete-workspace {
+  width: 460px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.delete-workspace .danger {
+  background: #ffadad;
+  color: #301212;
+}
 aside {
   top: auto;
   bottom: 18px;

@@ -17,6 +17,22 @@ test("versioned workspace survives a round trip; invalid layouts are refused", (
   }
 });
 
+test("deleting the active workspace selects a neighbor and preserves the other layouts", () => {
+  const spaces = ["One", "Two", "Three"].map(layout.createSpace);
+  const [one, two, three] = spaces;
+  const doc = { version: 1, spaces, active: two.id };
+  const next = layout.deleteWorkspace(doc, two.id);
+  assert.deepEqual(next.spaces, [one, three]);
+  assert.equal(next.active, three.id);
+  assert.deepEqual(layout.decode(JSON.stringify(next)), next);
+  const last = layout.deleteWorkspace(next, three.id);
+  assert.equal(last.active, one.id);
+  assert.equal(layout.deleteWorkspace(last, one.id), last);
+  assert.equal(layout.deleteWorkspace(doc, one.id), doc);
+  assert.equal(layout.deleteWorkspace(doc, "missing"), doc);
+  assert.equal(doc.spaces.length, 3);
+});
+
 test("fit keeps negative and far-away cards inside the work area, below controls", () => {
   const cards = [
     { x: -860, y: -250, w: 300, h: 220 },

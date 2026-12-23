@@ -82,6 +82,14 @@ export function createSpace(name: string): Space {
     cards: [note(36, 102, 1)],
   };
 }
+export function deleteWorkspace(doc: Layout, id: string): Layout {
+  if (doc.active !== id || doc.spaces.length <= 1) return doc;
+  const index = doc.spaces.findIndex((space) => space.id === id);
+  if (index < 0) return doc;
+  const spaces = doc.spaces.filter((space) => space.id !== id);
+  return { ...doc, spaces, active: (spaces[index] ?? spaces[index - 1]).id };
+}
+
 export function decode(raw: string): Layout {
   const doc: Layout = JSON.parse(raw);
   const ids = new Set<string>();

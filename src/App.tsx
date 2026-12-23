@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   createSpace,
+  deleteWorkspace,
   toolbarPosition,
   type Point,
   minimum,
@@ -160,6 +161,7 @@ function Workspace({
   const [doc, setDoc] = useState(initial);
   const [status, setStatus] = useState("");
   const [name, setName] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [remove, confirmRemove] = useState("");
   const [revision, refresh] = useState(0);
   const [fitRequest, requestFit] = useState(0);
@@ -207,6 +209,7 @@ function Workspace({
     drag.current = null;
     confirmRemove("");
     setName(null);
+    setDeleting(null);
   }, [mode, doc.active]);
   useEffect(() => {
     const resized = () => refresh((n) => n + 1);
@@ -583,7 +586,28 @@ function Workspace({
           </select>
           {editing && (
             <>
-              <button onClick={() => setName("")}>New workspace</button>
+              <button
+                onClick={() => {
+                  setDeleting(null);
+                  setName("");
+                }}
+              >
+                New workspace
+              </button>
+              <button
+                disabled={doc.spaces.length < 2}
+                title={
+                  doc.spaces.length < 2
+                    ? "Keep at least one workspace"
+                    : "Delete current workspace"
+                }
+                onClick={() => {
+                  setName(null);
+                  setDeleting(space.id);
+                }}
+              >
+                Delete workspace
+              </button>
               <select
                 value=""
                 aria-label="Add widget"
@@ -632,6 +656,31 @@ function Workspace({
           </button>
           {editing && !problem && <small>{status}</small>}
         </nav>
+      )}
+      {editing && deleting === space.id && (
+        <form
+          className="delete-workspace"
+          aria-label="Delete workspace"
+          onSubmit={(e) => e.preventDefault()}
+        >
+          <span>
+            Delete <b>{space.name}</b> and all its widgets? Running terminals in
+            this workspace will stop. This cannot be undone.
+          </span>
+          <button type="button" autoFocus onClick={() => setDeleting(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              setDoc((current) => deleteWorkspace(current, deleting));
+              setDeleting(null);
+            }}
+          >
+            Confirm delete
+          </button>
+        </form>
       )}
       {editing && name !== null && (
         <form
