@@ -25,4 +25,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 portable-pty = "0.9"
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Accessibility", "Win32_Graphics_Gdi"] }
+futures-channel = "0.3"
+wry = "=0.58.2"
+webview2-com = "=0.39.1"
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi"] }

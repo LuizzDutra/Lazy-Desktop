@@ -1816,6 +1816,7 @@ dependencies = [
 name = "lazy-desktop"
 version = "0.1.0"
 dependencies = [
+ "futures-channel",
  "portable-pty",
  "rusqlite",
  "serde_json",
@@ -1823,7 +1824,9 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
+ "webview2-com",
  "windows-sys 0.61.2",
+ "wry",
 ]
 
 [[package]]

@@ -1,3 +1,19 @@
+#[cfg(windows)]
+mod browser;
+#[cfg(not(windows))]
+mod browser {
+    pub fn interactive(_: bool) {}
+
+    #[tauri::command]
+    pub fn web_sync() -> Result<(), String> {
+        Err("Web widgets require Windows".into())
+    }
+
+    #[tauri::command]
+    pub fn web_back() -> Result<(), String> {
+        web_sync()
+    }
+}
 mod buttons;
 mod controls;
 mod displays;
@@ -21,6 +37,7 @@ fn apply(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()
     if !next.active() && mode.active() {
         focus::release(w)?;
     }
+    browser::interactive(next == Mode::Interactive);
     w.set_ignore_cursor_events(!next.active())?;
     w.set_focusable(next.active())?;
     let recovering = matches!(action, Action::Recover | Action::Present);
@@ -107,6 +124,8 @@ pub fn run() {
             storage::save_layout,
             surface::hit_regions,
             buttons::passive_buttons,
+            browser::web_sync,
+            browser::web_back,
             terminal::term_start,
             terminal::term_input,
             terminal::term_stop,

@@ -21,6 +21,7 @@ import {
 } from "./layout";
 import "./App.css";
 import { lazy, Suspense } from "react";
+import { Web } from "./Web";
 import { Clock, MarkdownNote } from "./Notes";
 const Shell = lazy(() => import("./Shell"));
 
@@ -313,6 +314,7 @@ function Workspace({
     );
     const spec = {
       note: [336, 220, "Note"],
+      web: [760, 560, "Web"],
       markdown: [440, 340, "Markdown"],
       terminal: [800, 480, "Terminal"],
       interaction: [132, 46, "Interact"],
@@ -464,6 +466,29 @@ function Workspace({
                         interactive={s === space && mode === "Interactive"}
                       />
                     </Suspense>
+                  ) : c.kind === "web" ? (
+                    <Web
+                      id={c.id}
+                      zoom={s.view.z}
+                      visible={s === space && mode !== "Hidden"}
+                      address={c.text}
+                      interactive={s === space && mode === "Interactive"}
+                      onChange={(text) =>
+                        setDoc((d) => ({
+                          ...d,
+                          spaces: d.spaces.map((space) =>
+                            space.id !== s.id
+                              ? space
+                              : {
+                                  ...space,
+                                  cards: space.cards.map((card) =>
+                                    card.id === c.id ? { ...card, text } : card,
+                                  ),
+                                },
+                          ),
+                        }))
+                      }
+                    />
                   ) : c.kind === "markdown" ? (
                     <MarkdownNote
                       text={c.text}
@@ -570,6 +595,7 @@ function Workspace({
                 <option value="note">Note</option>
                 <option value="markdown">Markdown</option>
                 <option value="terminal">Terminal</option>
+                <option value="web">Web</option>
                 <option value="clock">Clock</option>
                 <option value="interaction">Interact / Release button</option>
                 <option value="hide">Hide button</option>

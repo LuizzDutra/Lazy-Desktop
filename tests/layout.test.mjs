@@ -34,12 +34,38 @@ test("legacy notes load and new widget types are validated", () => {
   const read = () => layout.decode(JSON.stringify(doc));
   delete s.cards[0].kind;
   assert.equal(read().spaces[0].cards[0].text, "");
-  for (const kind of ["markdown", "clock", "terminal"]) {
+  for (const kind of ["markdown", "clock", "terminal", "web"]) {
     s.cards[0].kind = kind;
     assert.equal(read().spaces[0].cards[0].kind, kind);
   }
   s.cards[0].kind = "unsupported";
   assert.throws(read);
+});
+test("web cards accept public HTTPS references, not credentials or other schemes", () => {
+  assert.equal(
+    layout.webUrl(" docs.python.org/3/ "),
+    "https://docs.python.org/3/",
+  );
+  assert.equal(
+    layout.webUrl("https://example.org/a?q=1#b"),
+    "https://example.org/a?q=1#b",
+  );
+  for (const url of [
+    "",
+    "not a url",
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "file:///x",
+    "http://example.org",
+    "https://user:pw@example.org",
+    "https://tauri.localhost/",
+    "https://localhost",
+    "https://127.0.0.1/",
+    "https://[::1]",
+    "https://intranet/",
+  ]) {
+    assert.equal(layout.webUrl(url), null);
+  }
 });
 test("toolbar stays reachable after dragging, expanding, and changing displays", () => {
   const place = (point, w = 320) =>

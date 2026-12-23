@@ -42,7 +42,7 @@ fn clamp_i32(value: f64) -> i32 {
 /// `[left, top, right, bottom]` rectangles. Edges are rounded after scaling so
 /// adjacent rectangles keep sharing an edge. Degenerate or non-finite
 /// rectangles are dropped.
-fn scale_rects(rects: &[[f64; 4]], scale: f64) -> Vec<[i32; 4]> {
+pub(crate) fn scale_rects(rects: &[[f64; 4]], scale: f64) -> Vec<[i32; 4]> {
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {

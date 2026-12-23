@@ -1,0 +1,43 @@
+.web,
+.web-start {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.web-start {
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  overflow: auto;
+}
+.web-bar {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+}
+.web-start .web-bar {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.web-bar input {
+  flex: 1;
+  min-width: 0;
+}
+.web-slot {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+.web small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+  padding: 4px 8px;
+  color: #b5bfcd;
+}
+.web [role="alert"] {
+  color: #ffc284;
+}

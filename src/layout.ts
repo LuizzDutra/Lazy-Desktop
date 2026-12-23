@@ -18,6 +18,7 @@ export const themes = ["Lagoon", "Ember", "Iris"] as const;
 export const kinds = [
   "note",
   "markdown",
+  "web",
   "clock",
   "terminal",
   "interaction",
@@ -39,6 +40,27 @@ export type Space = {
   cards: Card[];
 };
 export type Layout = { version: 1; active: string; spaces: Space[] };
+export function webUrl(input: string): string | null {
+  const value = input.trim();
+  try {
+    const url = new URL(
+      /^[a-z][\w+.-]*:/i.test(value) ? value : `https://${value}`,
+    );
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      !url.hostname.replace(/\.$/, "").includes(".") ||
+      /^\d+(\.\d+){3}$/.test(url.hostname) ||
+      url.hostname.includes(":") ||
+      /(^|\.)localhost\.?$/.test(url.hostname)
+    )
+      return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
 export function note(x: number, y: number, n: number): Card {
   return {
     id: crypto.randomUUID(),
