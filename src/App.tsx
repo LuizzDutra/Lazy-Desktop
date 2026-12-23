@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  canDrag,
+  type DragSource,
+  cardVisible,
   createSpace,
   deleteWorkspace,
   toolbarPosition,
@@ -99,13 +102,34 @@ export default function App() {
   );
 }
 
+function Visibility({ card, toggle }: { card: Card; toggle: () => void }) {
+  const label = card.hidden ? "Show widget" : "Hide widget";
+  return (
+    <button
+      className="visibility"
+      aria-label={label}
+      title={label}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={toggle}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
+        <circle cx="12" cy="12" r="3" />
+        {card.hidden && <path d="M2 2L22 22" />}
+      </svg>
+    </button>
+  );
+}
+
 type Gesture = {
   pointer: number;
   x: number;
   y: number;
   view: View;
   card?: Card;
-  resize: boolean;
+  source: DragSource;
+  pendingClick: boolean;
 };
 function Workspace({
   initial,
@@ -178,6 +202,18 @@ function Workspace({
     }));
   const update = (id: string, delta: Partial<Card>) =>
     change({ cards: cards.map((c) => (c.id === id ? { ...c, ...delta } : c)) });
+  const visible = (s: Space, c: Card) => s === space && cardVisible(c, mode);
+  const interactive = (s: Space, c: Card) => visible(s, c) && mode === "Interactive";
+  const visibility = (c: Card) => editing && (
+    <Visibility card={c} toggle={() => update(c.id, { hidden: !c.hidden })} />
+  );
+  const handle = (c: Card) => (
+    <i
+      className="widget-grip"
+      title="Drag to move"
+      onPointerDown={(e) => begin(e, "grip", c)}
+    />
+  );
   const frame = () => fit(cards, innerWidth, innerHeight);
   const fitAll = () => change({ view: frame() });
   const adjust = (factor: number, x = innerWidth / 2, y = innerHeight / 2) =>
@@ -237,7 +273,7 @@ function Workspace({
       bar.style.top = `${y}px`;
     }
     if (mode === "Passive") {
-      const bounds = cards.map((c) => ({
+      const bounds = cards.filter((c) => cardVisible(c, mode)).map((c) => ({
         kind: c.kind,
         x: view.x + c.x * view.z,
         y: view.y + c.y * view.z,
@@ -253,7 +289,7 @@ function Workspace({
       return;
     }
     const rects = Array.from(
-      document.querySelectorAll("nav, section:not([hidden]) article, aside"),
+      document.querySelectorAll("nav, section:not([hidden]) article:not([hidden]), aside"),
     ).map((el) => {
       const { x, y, width, height } = el.getBoundingClientRect();
       return [x, y, width, height];
@@ -267,34 +303,45 @@ function Workspace({
     keys,
     status.startsWith("Save failed"),
     view,
-    cards.map((c) => [c.kind, c.x, c.y, c.w, c.h].join(",")).join(";"),
+    cards.map((c) => [c.kind, c.hidden, c.x, c.y, c.w, c.h].join(",")).join(";"),
   ]);
-  function begin(e: React.PointerEvent, card?: Card, resize = false) {
-    if (!editing || e.button !== 0) return;
+  function begin(e: React.PointerEvent, source: DragSource, card?: Card) {
+    if (!canDrag(mode, source) || e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
     e.preventDefault();
-    e.currentTarget.closest("main")!.setPointerCapture(e.pointerId);
+    const pendingClick = source === "action" && !editing;
+    const target = pendingClick ? e.currentTarget : e.currentTarget.closest("main")!;
+    target.setPointerCapture(e.pointerId);
     drag.current = {
       pointer: e.pointerId,
       x: e.clientX,
       y: e.clientY,
       card,
-      resize,
+      source,
+      pendingClick,
       view,
     };
-    if (card) change({ cards: [...cards.filter((c) => c !== card), card] });
+    if (card && !pendingClick) change({ cards: [...cards.filter((c) => c !== card), card] });
   }
   function move(e: React.PointerEvent) {
     const g = drag.current;
-    if (!editing || !g || g.pointer !== e.pointerId) return;
+    if (!g || g.pointer !== e.pointerId || !canDrag(mode, g.source)) return;
     const dx = e.clientX - g.x,
       dy = e.clientY - g.y,
       c = g.card;
+    if (g.pendingClick && c) {
+      if (Math.hypot(dx, dy) < 5) return;
+      g.pendingClick = false;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const moved = { ...c, x: c.x + dx / view.z, y: c.y + dy / view.z };
+      change({ cards: [...cards.filter((card) => card.id !== c.id), moved] });
+      return;
+    }
     if (!c) change({ view: { ...g.view, x: g.view.x + dx, y: g.view.y + dy } });
     else
       update(
         c.id,
-        g.resize
+        g.source === "resize"
           ? {
               w: Math.max(minimum(c.kind).w, c.w + dx / view.z),
               h: Math.max(minimum(c.kind).h, c.h + dy / view.z),
@@ -302,10 +349,11 @@ function Workspace({
           : { x: c.x + dx / view.z, y: c.y + dy / view.z },
       );
   }
-  const end = () => {
-    if (drag.current) {
+  const end = (e: React.PointerEvent) => {
+    const g = drag.current;
+    if (g && g.pointer === e.pointerId) {
       drag.current = null;
-      setDoc((d) => ({ ...d }));
+      if (!g.pendingClick) setDoc((d) => ({ ...d }));
     }
   };
   function add(kind: Kind) {
@@ -345,10 +393,13 @@ function Workspace({
       onPointerMove={move}
       onPointerUp={end}
       onPointerCancel={end}
+      onLostPointerCapture={(e) => {
+        if (e.target === e.currentTarget || drag.current?.pendingClick) end(e);
+      }}
     >
       <div
         className="backdrop"
-        onPointerDown={(e) => begin(e)}
+        onPointerDown={(e) => begin(e, "canvas")}
         onWheel={(e) => {
           if (editing)
             adjust(Math.exp(-e.deltaY * 0.001), e.clientX, e.clientY);
@@ -368,6 +419,7 @@ function Workspace({
         >
           {s.cards.map((c, index) => (
             <article
+              hidden={!cardVisible(c, mode)}
               data-kind={c.kind ?? "note"}
               key={c.id}
               style={{
@@ -383,7 +435,7 @@ function Workspace({
                 <>
                   <button
                     className="action-face"
-                    onPointerDown={(e) => begin(e, c)}
+                    onPointerDown={(e) => begin(e, "action", c)}
                     onClick={() => {
                       if (mode === "Interactive")
                         void (c.kind === "hide"
@@ -399,6 +451,7 @@ function Workspace({
                           ? "Release"
                           : "Interact"}
                   </button>
+                  {visibility(c)}
                   {editing && (
                     <>
                       <button
@@ -420,7 +473,7 @@ function Workspace({
                       <button
                         className="resize"
                         aria-label="Resize"
-                        onPointerDown={(e) => begin(e, c, true)}
+                        onPointerDown={(e) => begin(e, "resize", c)}
                       >
                         ◢
                       </button>
@@ -429,8 +482,8 @@ function Workspace({
                 </>
               ) : (
                 <>
-                  <header onPointerDown={(e) => begin(e, c)}>
-                    <i />
+                  <header onPointerDown={(e) => begin(e, "header", c)}>
+                    {mode === "Interactive" ? handle(c) : <i />}
                     {editing ? (
                       <input
                         aria-label="Widget title"
@@ -444,6 +497,7 @@ function Workspace({
                     ) : (
                       <strong>{c.title || "Untitled"}</strong>
                     )}
+                    {visibility(c)}
                     {editing && (
                       <button
                         onPointerDown={(e) => e.stopPropagation()}
@@ -462,20 +516,20 @@ function Workspace({
                     )}
                   </header>
                   {c.kind === "clock" ? (
-                    <Clock visible={s === space && mode !== "Hidden"} />
+                    <Clock visible={visible(s, c)} />
                   ) : c.kind === "terminal" ? (
                     <Suspense fallback={<small>Loading terminal…</small>}>
                       <Shell
-                        interactive={s === space && mode === "Interactive"}
+                        interactive={interactive(s, c)}
                       />
                     </Suspense>
                   ) : c.kind === "web" ? (
                     <Web
                       id={c.id}
                       zoom={s.view.z}
-                      visible={s === space && mode !== "Hidden"}
+                      visible={visible(s, c)}
                       address={c.text}
-                      interactive={s === space && mode === "Interactive"}
+                      interactive={interactive(s, c)}
                       onChange={(text) =>
                         setDoc((d) => ({
                           ...d,
@@ -495,7 +549,7 @@ function Workspace({
                   ) : c.kind === "markdown" ? (
                     <MarkdownNote
                       text={c.text}
-                      interactive={s === space && mode === "Interactive"}
+                      interactive={interactive(s, c)}
                       onChange={(text) => update(c.id, { text })}
                     />
                   ) : (
@@ -533,7 +587,7 @@ function Workspace({
                       <button
                         className="resize"
                         aria-label="Resize"
-                        onPointerDown={(e) => begin(e, c, true)}
+                        onPointerDown={(e) => begin(e, "resize", c)}
                       >
                         ◢
                       </button>

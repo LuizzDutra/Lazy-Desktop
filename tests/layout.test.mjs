@@ -17,6 +17,33 @@ test("versioned workspace survives a round trip; invalid layouts are refused", (
   }
 });
 
+test("hidden widgets survive reload and only appear in Edit", () => {
+  const space = layout.createSpace("Main");
+  const card = layout.note(10, 20, 1);
+  space.cards = [card];
+  const load = () => layout.decode(JSON.stringify({ version: 1, active: space.id, spaces: [space] }));
+  card.hidden = "false";
+  assert.throws(load);
+  card.hidden = true;
+  const saved = load().spaces[0].cards[0];
+  assert.deepEqual(saved, card);
+  assert.equal(layout.cardVisible(saved, "Editing"), true);
+  for (const mode of ["Interactive", "Passive"]) {
+    assert.equal(layout.cardVisible(saved, mode), false);
+    assert.equal(layout.cardVisible({ ...saved, hidden: false }, mode), true);
+    assert.equal(layout.cardVisible({}, mode), true);
+  }
+});
+
+test("Interactive allows grips and whole action buttons; Edit keeps all gestures", () => {
+  for (const source of ["grip", "action", "header", "resize", "canvas"]) {
+    assert.equal(layout.canDrag("Interactive", source), ["grip", "action"].includes(source));
+    assert.equal(layout.canDrag("Editing", source), true);
+    assert.equal(layout.canDrag("Passive", source), false);
+    assert.equal(layout.canDrag("Hidden", source), false);
+  }
+});
+
 test("deleting the active workspace selects a neighbor and preserves the other layouts", () => {
   const spaces = ["One", "Two", "Three"].map(layout.createSpace);
   const [one, two, three] = spaces;

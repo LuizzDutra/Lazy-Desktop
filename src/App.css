@@ -53,6 +53,9 @@ aside {
   border-radius: 15px;
   box-shadow: 0 8px 32px #0003;
 }
+article[hidden] {
+  display: none;
+}
 article {
   display: flex;
   position: absolute;
@@ -97,17 +100,38 @@ i {
   cursor: move;
   touch-action: none;
 }
+.widget-grip {
+  cursor: grab;
+  touch-action: none;
+}
+.widget-grip:active {
+  cursor: grabbing;
+}
+header .widget-grip {
+  margin: 0 0 0 -7px;
+}
+.widget-grip,
 .editing header i {
   width: 20px;
   height: 18px;
   border-radius: 0;
-  background: radial-gradient(var(--accent) 1px, transparent 1.5px) 0 0/6px 6px;
+  background: radial-gradient(currentColor 1px, transparent 1.5px) 0 0/6px 6px;
 }
 header input {
   width: 60%;
+  min-width: 0;
   cursor: text;
 }
-header button,
+.visibility {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  flex: none;
+}
+header button + button {
+  white-space: nowrap;
+}
+header .visibility,
 .resize {
   margin-left: auto;
 }
@@ -260,8 +284,17 @@ article:is([data-kind="interaction"], [data-kind="hide"]) {
 }
 .editing .action-face {
   cursor: move;
-  padding: 0 20px 0 4px;
+  padding: 0 20px 0 22px;
   touch-action: none;
+}
+.action-face + .visibility {
+  position: absolute;
+  left: 0;
+  height: 100%;
+  width: 22px;
+  padding: 0;
+  background: #0008;
+  color: white;
 }
 .action-remove,
 .action-face ~ .resize {

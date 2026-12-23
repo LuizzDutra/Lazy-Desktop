@@ -27,6 +27,7 @@ export const kinds = [
 export type Kind = (typeof kinds)[number];
 export type Card = Rect & {
   kind?: Kind;
+  hidden?: boolean;
   id: string;
   title: string;
   text: string;
@@ -97,6 +98,7 @@ export function decode(raw: string): Layout {
     typeof id === "string" && id.length > 0 && !ids.has(id) && !!ids.add(id);
   const valid = (c: Card) =>
     unique(c.id) &&
+    (c.hidden === undefined || typeof c.hidden === "boolean") &&
     (c.kind === undefined || kinds.includes(c.kind)) &&
     typeof c.title === "string" &&
     typeof c.text === "string" &&
@@ -153,6 +155,18 @@ export function zoom(view: View, x: number, y: number, target: number): View {
     z,
   };
 }
+export type DragSource = "canvas" | "header" | "resize" | "grip" | "action";
+export function canDrag(mode: string, source: DragSource) {
+  return (
+    mode === "Editing" ||
+    (mode === "Interactive" && (source === "grip" || source === "action"))
+  );
+}
+
+export function cardVisible(card: Card, mode: string) {
+  return mode !== "Hidden" && (mode === "Editing" || !card.hidden);
+}
+
 export const isAction = (kind?: Kind) =>
   kind === "interaction" || kind === "hide";
 export const minimum = (kind?: Kind) =>
