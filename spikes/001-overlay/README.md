@@ -20,7 +20,7 @@ Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click
 
 - Press **Ctrl+Shift+F9** to interact. Click a note to type. Press **Esc** to release focus or **Ctrl+Shift+F10** to hide/show. Passive mode lets clicks through everywhere.
 - Choose **Edit** to arrange your workspace. Drag a note by its dotted grip to bring it forward, pull the lower-right handle to resize, or choose **Back** to send it behind other notes. Change the title, opacity or theme. **×** removes a note after confirmation.
-- Drag the grid to pan and scroll on it to zoom around the pointer. **Fit** brings all notes into view. Use the workspace selector to switch layouts and **New workspace** to create one. **Done** returns to typing.
+- Drag the grid to pan and scroll on it to zoom around the pointer. **Fit** brings all notes into view. The camera and relative widget positions survive restarting Lazy Desktop or resizing the overlay. Use the workspace selector to switch layouts and **New workspace** to create one. **Done** returns to typing.
 - Use the tray to quit. Notes, layout, camera and style are saved locally as a versioned document in `workspaces.sqlite3` in the application data directory. Text is not encrypted. Avoid storing secrets. Switching or hiding workspaces does not discard the mounted widgets.
 
 Drag the **⠿ LD** handle to move the toolbar in interactive or edit mode. Double-click it to return to the top center. The position is saved locally across restarts.
@@ -46,7 +46,7 @@ Use borderless fullscreen. From a safe location, repeat the steps above. Check t
 
 The highlighted borders indicate keyboard focus, not just permission to interact. Leave the panel interactive, switch from one external window to another, click back into the panel and type. Release with Escape, the interaction shortcut, then hide in separate runs. In each case the last external window should receive focus. If you release while another window already has focus, it must keep it.
 
-Choose **Edit** to move a note without editing text. **Done** returns to interactive mode. Launching a second copy should recover the existing panel on the primary monitor in passive mode, without clearing the note.
+Choose **Edit** to move a note without editing text. **Done** returns to interactive mode. Launching a second copy should recover the existing panel on the primary monitor in passive mode, without clearing the note or resetting the saved camera and widget positions.
 
 ## Verdict: PARTIAL
 

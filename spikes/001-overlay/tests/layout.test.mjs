@@ -50,6 +50,21 @@ test("toolbar stays reachable after dragging, expanding, and changing displays",
   assert.deepEqual(place({ x: -45, y: -20 }), { x: 8, y: 8 });
   assert.deepEqual(place({ x: 472, y: 200 }, 700), { x: 92, y: 200 });
 });
+test("restart keeps the saved camera and relative widget positions", () => {
+  const space = layout.createSpace("Main");
+  space.view = { x: -568.12, y: 82.93, z: 1.25 };
+  space.cards[0].x = 1904.1;
+  space.cards[0].y = 57;
+  const saved = JSON.stringify({
+    version: 1,
+    active: space.id,
+    spaces: [space],
+  });
+  const loaded = layout.decode(saved).spaces[0];
+  assert.deepEqual(loaded.view, { x: -568.12, y: 82.93, z: 1.25 });
+  assert.equal(loaded.cards[0].x, 1904.1);
+  assert.equal(loaded.cards[0].y, 57);
+});
 test("zoom keeps the point under the cursor fixed", () => {
   const v = layout.zoom({ x: -50, y: 20, z: 0.5 }, 150, 70, 1);
   assert.deepEqual(v, { x: -250, y: -30, z: 1 });

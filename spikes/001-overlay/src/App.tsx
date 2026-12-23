@@ -161,6 +161,7 @@ function Workspace({
   const [name, setName] = useState<string | null>(null);
   const [remove, confirmRemove] = useState("");
   const [revision, refresh] = useState(0);
+  const [fitRequest, requestFit] = useState(0);
   const drag = useRef<Gesture | null>(null);
   const saving = useRef(Promise.resolve());
   const editing = mode === "Editing",
@@ -209,25 +210,15 @@ function Workspace({
   useEffect(() => {
     const resized = () => refresh((n) => n + 1);
     window.addEventListener("resize", resized);
-    const sub = win.listen("fit-workspace", resized);
+    const sub = win.listen("fit-workspace", () => requestFit((n) => n + 1));
     return () => {
       window.removeEventListener("resize", resized);
       sub.then((off) => off());
     };
   }, []);
-  const handled = useRef(0);
   useLayoutEffect(() => {
-    const recover = handled.current !== revision;
-    handled.current = revision;
-    const outside = cards.some(
-      (c) =>
-        view.x + (c.x + c.w) * view.z < 32 ||
-        view.y + (c.y + c.h) * view.z < 68 ||
-        view.x + c.x * view.z > innerWidth - 32 ||
-        view.y + c.y * view.z > innerHeight - 32,
-    );
-    if (innerWidth > 0 && innerHeight > 0 && (recover || outside)) fitAll();
-  }, [revision, doc.active]);
+    if (fitRequest && innerWidth > 0 && innerHeight > 0) fitAll();
+  }, [fitRequest]);
   useLayoutEffect(() => {
     const bar = nav.current;
     if (bar) {

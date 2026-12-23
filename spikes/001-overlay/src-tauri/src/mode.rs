@@ -5,6 +5,7 @@ pub enum Action {
     Edit,
     Release,
     Recover,
+    Present,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -52,5 +53,7 @@ fn edit_and_recovery() {
     assert_eq!(Editing.next(Edit), Interactive);
     assert_eq!(Editing.next(Toggle), Passive);
     assert_eq!(Hidden.next(Recover), Passive);
+    assert_eq!(Hidden.next(Present), Passive);
+    assert_eq!(Editing.next(Present), Passive);
     assert_eq!(Editing.next(Visibility), Hidden);
 }

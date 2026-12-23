@@ -23,15 +23,16 @@ fn apply(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()
     }
     w.set_ignore_cursor_events(!next.active())?;
     w.set_focusable(next.active())?;
+    let recovering = matches!(action, Action::Recover | Action::Present);
     if next == Mode::Hidden {
         w.hide()?;
     } else {
-        if action == Action::Recover {
+        if recovering {
             displays::recover(w)?;
         } else {
             displays::ensure_visible(w)?;
         }
-        surface::place(w, action == Action::Recover)?;
+        surface::place(w, recovering)?;
         if action == Action::Recover {
             w.emit("fit-workspace", ())?;
         }
@@ -80,7 +81,7 @@ fn current_mode(state: tauri::State<'_, Mutex<Mode>>) -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            dispatch(app, Action::Recover)
+            dispatch(app, Action::Present)
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(terminal::Sessions::default())
