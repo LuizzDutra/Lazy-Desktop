@@ -23,6 +23,8 @@ Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click
 - Drag the grid to pan and scroll on it to zoom around the pointer. **Fit** brings all notes into view. Use the workspace selector to switch layouts and **New workspace** to create one. **Done** returns to typing.
 - Use the tray to quit. Notes, layout, camera and style are saved locally as a versioned document in `workspaces.sqlite3` in the application data directory. Text is not encrypted. Avoid storing secrets. Switching or hiding workspaces does not discard the mounted widgets.
 
+Drag the **⠿ LD** handle to move the toolbar in interactive or edit mode. Double-click it to return to the top center. The position is saved locally across restarts.
+
 ## Widgets
 
 In **Edit**, choose **+ Add widget** and select a widget or action button. Select **Done** to interact. Existing plain notes stay editable as before.

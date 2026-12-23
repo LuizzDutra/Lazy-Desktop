@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   createSpace,
+  toolbarPosition,
+  type Point,
   minimum,
   isAction,
   targets,
@@ -114,6 +116,46 @@ function Workspace({
   keys: string;
   focused: boolean;
 }) {
+  const nav = useRef<HTMLElement>(null);
+  const grip = useRef<(Point & { id: number }) | null>(null);
+  const positionKey = "lazy.toolbar.position";
+  const [position, place] = useState<Point | null>(() => {
+    try {
+      const value = JSON.parse(localStorage.getItem(positionKey) ?? "null");
+      return Number.isFinite(value?.x) && Number.isFinite(value?.y)
+        ? value
+        : null;
+    } catch {
+      return null;
+    }
+  });
+  function remember(point: Point | null) {
+    place(point);
+    try {
+      localStorage.setItem(positionKey, JSON.stringify(point));
+    } catch {
+      /* Keep the in-memory position. */
+    }
+  }
+  function moveBar(e: React.PointerEvent) {
+    const g = grip.current,
+      bar = nav.current;
+    if (!g || g.id !== e.pointerId || !bar) return;
+    const point = toolbarPosition(
+      { x: e.clientX - g.x, y: e.clientY - g.y },
+      bar.offsetWidth,
+      bar.offsetHeight,
+      innerWidth,
+      innerHeight,
+    );
+    if (e.type === "pointerup") {
+      grip.current = null;
+      remember(point);
+    } else place(point);
+  }
+  useLayoutEffect(() => {
+    grip.current = null;
+  }, [mode]);
   const [doc, setDoc] = useState(initial);
   const [status, setStatus] = useState("");
   const [name, setName] = useState<string | null>(null);
@@ -187,6 +229,18 @@ function Workspace({
     if (innerWidth > 0 && innerHeight > 0 && (recover || outside)) fitAll();
   }, [revision, doc.active]);
   useLayoutEffect(() => {
+    const bar = nav.current;
+    if (bar) {
+      const { x, y } = toolbarPosition(
+        position,
+        bar.offsetWidth,
+        bar.offsetHeight,
+        innerWidth,
+        innerHeight,
+      );
+      bar.style.left = `${x}px`;
+      bar.style.top = `${y}px`;
+    }
     if (mode === "Passive") {
       const bounds = cards.map((c) => ({
         kind: c.kind,
@@ -212,6 +266,7 @@ function Workspace({
     invoke("hit_regions", { rects }).catch(() => void release());
   }, [
     mode,
+    position,
     doc.active,
     revision,
     keys,
@@ -472,8 +527,33 @@ function Workspace({
         </section>
       ))}
       {active && (
-        <nav>
-          <b title={keys}>LD</b>
+        <nav ref={nav}>
+          <button
+            className="bar-grip"
+            aria-label="Move toolbar"
+            title={`Drag to move · Double-click to reset · ${keys}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || !e.isPrimary || !nav.current) return;
+              const rect = nav.current.getBoundingClientRect();
+              grip.current = {
+                id: e.pointerId,
+                x: e.clientX - rect.left,
+                y: e.clientY - rect.top,
+              };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={moveBar}
+            onPointerUp={moveBar}
+            onLostPointerCapture={() => {
+              grip.current = null;
+            }}
+            onDoubleClick={() => remember(null)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") remember(null);
+            }}
+          >
+            ⠿ LD
+          </button>
           <select
             aria-label="Workspace"
             value={space.id}

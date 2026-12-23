@@ -164,7 +164,18 @@ aside {
   white-space: normal;
   padding: 14px;
 }
-b {
+nav {
+  width: max-content;
+  transform: none;
+}
+.bar-grip:active {
+  cursor: grabbing;
+}
+.bar-grip {
+  cursor: grab;
+  touch-action: none;
+  flex: none;
+  background: none;
   font: 700 16px Consolas;
   color: var(--accent);
   padding: 0 7px;

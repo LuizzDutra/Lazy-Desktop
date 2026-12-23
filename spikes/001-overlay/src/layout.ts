@@ -1,3 +1,16 @@
+export type Point = { x: number; y: number };
+export function toolbarPosition(
+  point: Point | null,
+  w: number,
+  h: number,
+  width: number,
+  height: number,
+): Point {
+  return {
+    x: Math.max(8, Math.min(point?.x ?? (width - w) / 2, width - w - 8)),
+    y: Math.max(8, Math.min(point?.y ?? 12, height - h - 8)),
+  };
+}
 export type Rect = { x: number; y: number; w: number; h: number };
 export type View = { x: number; y: number; z: number };
 export const origin = { x: 0, y: 0, z: 1 };

@@ -41,6 +41,15 @@ test("legacy notes load and new widget types are validated", () => {
   s.cards[0].kind = "unsupported";
   assert.throws(read);
 });
+test("toolbar stays reachable after dragging, expanding, and changing displays", () => {
+  const place = (point, w = 320) =>
+    layout.toolbarPosition(point, w, 50, 800, 600);
+  assert.deepEqual(place(null), { x: 240, y: 12 });
+  assert.deepEqual(place({ x: 200, y: 300 }), { x: 200, y: 300 });
+  assert.deepEqual(place({ x: 900, y: 900 }), { x: 472, y: 542 });
+  assert.deepEqual(place({ x: -45, y: -20 }), { x: 8, y: 8 });
+  assert.deepEqual(place({ x: 472, y: 200 }, 700), { x: 92, y: 200 });
+});
 test("zoom keeps the point under the cursor fixed", () => {
   const v = layout.zoom({ x: -50, y: 20, z: 0.5 }, 150, 70, 1);
   assert.deepEqual(v, { x: -250, y: -30, z: 1 });
