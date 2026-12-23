@@ -1,6 +1,6 @@
 # 001 · Can a desktop window behave like a game overlay?
 
-One transparent Tauri 2 panel with a React scratchpad. Windows is the test target. No game hooks, capture, process inspection by the overlay, or input automation. No Hermes connection yet.
+One transparent Tauri 2 work-area surface with a React canvas. Windows is the test target. No game hooks, capture, process inspection by the overlay, or input automation. No Hermes connection yet.
 
 ## Build on Windows
 
@@ -8,19 +8,24 @@ Use Node/npm, Rust stable MSVC, Visual Studio C++ build tools, the Windows SDK a
 
 ```powershell
 npm ci
+node --test tests/layout.test.mjs
 npm run tauri build -- --no-bundle
 cargo test --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
 ..\..\start.cmd
 ```
 
-Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click the tray icon for **Recover** (center on the primary monitor), **Interact**, **Hide/show**, **Edit**, **Shortcut settings** or **Quit**. Choose Ctrl+Shift+F9/F10, Ctrl+Alt+F9/F10 or Ctrl+Shift+F7/F8. The first key toggles interaction, the second toggles visibility. If registration fails at startup, use the tray to choose another pair.
+Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click the tray icon for **Recover** (fit the workspace on the primary monitor), **Interact**, **Hide/show**, **Edit**, **Shortcut settings** or **Quit**. Choose Ctrl+Shift+F9/F10, Ctrl+Alt+F9/F10 or Ctrl+Shift+F7/F8. The first key toggles interaction, the second toggles visibility. If registration fails at startup, use the tray to choose another pair.
 
 ## Try it
 
-- Start in passive mode. Click through the panel into a window underneath it.
-- Press **Ctrl+Shift+F9** to interact. Drag the title, click in the note and type. **Esc** or the same shortcut releases focus. Windows can deny foreground activation; if you switched manually, the overlay shouldn't steal focus back.
-- **Ctrl+Shift+F10** hides or shows the same panel. Showing it this way always returns to passive mode. Notes live in memory, not on disk.
-- To quit, enter interactive mode and click **×**.
+- Press **Ctrl+Shift+F9** to interact. Click a note to type. Press **Esc** to release focus or **Ctrl+Shift+F10** to hide/show. Passive mode lets clicks through everywhere.
+- Choose **Edit** to arrange your workspace. Drag a note by its dotted grip to bring it forward, pull the lower-right handle to resize, or choose **Back** to send it behind other notes. Change the title, opacity or theme. **×** removes a note after confirmation.
+- Drag the grid to pan and scroll on it to zoom around the pointer. **Fit** brings all notes into view. Use the workspace selector to switch layouts and **New workspace** to create one. **Done** returns to typing.
+- Use the tray to quit. Notes, layout, camera and style are saved locally as a versioned document in `workspaces.sqlite3` in the application data directory. Text is not encrypted. Avoid storing secrets. Switching or hiding workspaces does not discard the mounted widgets.
+
+## Canvas design
+
+The canvas uses pointer capture and a shared CSS transform rather than React Flow. This workspace needs rectangles, not graph connections. A single coordinate system also makes it possible to pass visible widget bounds to Windows for interactive click routing. Edit mode uses the whole work area. No frame loop runs when idle. Compare separate windows if frame-time or input problems appear with the larger surface.
 
 ## PoE 2 field test
 
@@ -28,14 +33,14 @@ Use borderless fullscreen. From a safe location, repeat the steps above. Check t
 
 ## Runtime regression checks
 
-The highlight and FOCUSED label indicate keyboard focus, not just permission to interact. Leave the panel interactive, switch from one external window to another, click back into the panel and type. Release with Escape, the interaction shortcut, then hide in separate runs. In each case the last external window should receive focus. If you release while another window already has focus, it must keep it.
+The highlighted borders indicate keyboard focus, not just permission to interact. Leave the panel interactive, switch from one external window to another, click back into the panel and type. Release with Escape, the interaction shortcut, then hide in separate runs. In each case the last external window should receive focus. If you release while another window already has focus, it must keep it.
 
-Choose **Edit** to move the panel without editing text. **Done** returns to interactive mode. Launching a second copy should recover the existing panel on the primary monitor in passive mode, without clearing the note.
+Choose **Edit** to move a note without editing text. **Done** returns to interactive mode. Launching a second copy should recover the existing panel on the primary monitor in passive mode, without clearing the note.
 
 ## Verdict: PARTIAL
 
-The Windows release passed two mode tests. Over a controlled desktop window, a click reached the window underneath, both Escape and the toggle restored foreground focus, and hide/show returned to click-through. Two observed hotkey-to-foreground checks took 30 and 24 ms including polling, not a render benchmark. The controlled window needed an actual foreground click for a reliable focus test.
+The original Windows spike passed two mode tests. Over a controlled desktop window, a click reached the window underneath, both Escape and the toggle restored foreground focus, and hide/show returned to click-through. Two observed hotkey-to-foreground checks took 30 and 24 ms including polling, not a render benchmark. The controlled window needed an actual foreground click for a reliable focus test.
 
 In a PoE 2 playtest the player saw no noticeable FPS change. The frame-time graph suggested a possible 0.5–1 ms increase and brief spikes of about 2 ms when switching modes or hiding/showing the overlay. These are estimates, not a controlled comparison. Over 60.03 seconds, the overlay and six WebView2 processes used 0.2% of machine CPU and averaged 372.3 MB combined working set (373.5 MB peak).
 
-The player confirmed both the keyboard focus indicator and focus restoration across applications in PoE 2. Physical monitor removal, mixed-DPI hardware, other operating systems and fullscreen-sized surfaces remain unverified.
+The player confirmed both the keyboard focus indicator and focus restoration across applications in PoE 2. With 70 notes open on the work-area canvas, the player reported frame times comparable to the original panel while stationary. The only noticeable change was during panning. This was a playtest, not a controlled benchmark. Physical monitor removal, mixed-DPI hardware and other operating systems remain unverified.

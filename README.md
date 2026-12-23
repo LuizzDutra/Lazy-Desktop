@@ -1,6 +1,6 @@
 # Lazy Desktop
 
-Windows-first desktop overlay experiment. Start with the [Phase 0 spike](spikes/001-overlay/README.md).
+Windows-first overlay for arranging persistent notes over other applications. See the [build instructions and controls](spikes/001-overlay/README.md).
 
 From PowerShell in this directory, run the local build with `./start.cmd`. For a fresh checkout, build the spike first.
 

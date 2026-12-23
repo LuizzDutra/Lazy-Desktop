@@ -1,0 +1,293 @@
+//! Canvas bounds and click routing for the overlay window.
+//!
+//! Placement uses physical pixels from the monitor work area. Hit regions are
+//! supplied by the canvas in CSS pixels and scaled by the window's current
+//! scale factor before reaching the native window.
+
+use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Area {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+fn target(area: Area) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    (
+        PhysicalPosition::new(area.x, area.y),
+        PhysicalSize::new(area.width, area.height),
+    )
+}
+
+/// Returns `(resize, reposition)` for the current window state. Calls that
+/// would not change anything are skipped, so `place` issues no redundant
+/// native writes.
+fn planned_writes(
+    area: Area,
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+) -> (bool, bool) {
+    let (target_pos, target_size) = target(area);
+    (size != target_size, position != target_pos)
+}
+
+fn clamp_i32(value: f64) -> i32 {
+    value.round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
+}
+
+/// Converts CSS-pixel rectangles (`x, y, width, height`) into physical
+/// `[left, top, right, bottom]` rectangles. Edges are rounded after scaling so
+/// adjacent rectangles keep sharing an edge. Degenerate or non-finite
+/// rectangles are dropped.
+fn scale_rects(rects: &[[f64; 4]], scale: f64) -> Vec<[i32; 4]> {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    rects
+        .iter()
+        .filter_map(|&[x, y, width, height]| {
+            if ![x, y, width, height].iter().all(|v| v.is_finite()) || width <= 0.0 || height <= 0.0
+            {
+                return None;
+            }
+            let left = clamp_i32(x * scale);
+            let top = clamp_i32(y * scale);
+            let right = clamp_i32((x + width) * scale).max(left.saturating_add(1));
+            let bottom = clamp_i32((y + height) * scale).max(top.saturating_add(1));
+            Some([left, top, right, bottom])
+        })
+        .collect()
+}
+
+fn area_of(monitor: &tauri::Monitor) -> Area {
+    let work = monitor.work_area();
+    Area {
+        x: work.position.x,
+        y: work.position.y,
+        width: work.size.width,
+        height: work.size.height,
+    }
+}
+
+/// Fits the overlay to the primary monitor (when `primary`) or the monitor it
+/// is currently on, using physical coordinates. Does nothing when no monitor
+/// is available.
+pub fn place(w: &WebviewWindow, primary: bool) -> tauri::Result<()> {
+    let monitor = if primary {
+        w.primary_monitor()?
+    } else {
+        match w.current_monitor()? {
+            Some(monitor) => Some(monitor),
+            None => w.primary_monitor()?,
+        }
+    };
+    let Some(monitor) = monitor else {
+        return Ok(());
+    };
+    let area = area_of(&monitor);
+    let (target_pos, target_size) = target(area);
+    let (resize, reposition) = planned_writes(area, w.outer_position()?, w.outer_size()?);
+    if resize {
+        w.set_size(target_size)?;
+    }
+    // Resizing can move the window on some platforms, so re-check the position
+    // whenever a resize happened even if it matched before.
+    if reposition || (resize && w.outer_position()? != target_pos) {
+        w.set_position(target_pos)?;
+    }
+    Ok(())
+}
+
+/// Restricts mouse input to the given CSS-pixel rectangles (`x, y, width,
+/// height`) or restores the full window when `rects` is `None`.
+#[tauri::command]
+pub fn hit_regions(window: WebviewWindow, rects: Option<Vec<[f64; 4]>>) -> Result<(), String> {
+    platform::apply(&window, rects.as_deref())
+}
+
+#[cfg(windows)]
+mod platform {
+    use super::scale_rects;
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_OR, SetWindowRgn},
+    };
+
+    fn error(action: &str) -> String {
+        format!("{action} failed: {}", std::io::Error::last_os_error())
+    }
+
+    pub fn apply(w: &tauri::WebviewWindow, rects: Option<&[[f64; 4]]>) -> Result<(), String> {
+        let hwnd = w.hwnd().map_err(|e| e.to_string())?.0 as HWND;
+        let Some(rects) = rects else {
+            // No region: the whole window intercepts mouse input again.
+            if unsafe { SetWindowRgn(hwnd, std::ptr::null_mut(), 1) } == 0 {
+                return Err(error("SetWindowRgn"));
+            }
+            return Ok(());
+        };
+        let scale = w.scale_factor().map_err(|e| e.to_string())?;
+        let scaled = scale_rects(rects, scale);
+        let mut region: HRGN = std::ptr::null_mut();
+        for [left, top, right, bottom] in scaled {
+            let part = unsafe { CreateRectRgn(left, top, right, bottom) };
+            if part.is_null() {
+                if !region.is_null() {
+                    unsafe { DeleteObject(region) };
+                }
+                return Err(error("CreateRectRgn"));
+            }
+            if region.is_null() {
+                region = part;
+            } else {
+                let result = unsafe { CombineRgn(region, region, part, RGN_OR) };
+                unsafe { DeleteObject(part) };
+                if result == 0 {
+                    unsafe { DeleteObject(region) };
+                    return Err(error("CombineRgn"));
+                }
+            }
+        }
+        if region.is_null() {
+            // Empty rectangle list: empty region, nothing intercepts the mouse.
+            region = unsafe { CreateRectRgn(0, 0, 0, 0) };
+            if region.is_null() {
+                return Err(error("CreateRectRgn"));
+            }
+        }
+        if unsafe { SetWindowRgn(hwnd, region, 1) } == 0 {
+            // On success the system owns the region; on failure we still do.
+            unsafe { DeleteObject(region) };
+            return Err(error("SetWindowRgn"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    pub fn apply(_: &tauri::WebviewWindow, _: Option<&[[f64; 4]]>) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn writes(area: Area, pos: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> (bool, bool) {
+        planned_writes(area, pos, size)
+    }
+
+    #[test]
+    fn target_uses_physical_work_area() {
+        let area = Area {
+            x: -1920,
+            y: 40,
+            width: 1920,
+            height: 1000,
+        };
+        assert_eq!(
+            target(area),
+            (
+                PhysicalPosition::new(-1920, 40),
+                PhysicalSize::new(1920, 1000)
+            )
+        );
+    }
+
+    #[test]
+    fn planned_writes_skip_redundant_calls() {
+        let area = Area {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1380,
+        };
+        let aligned_pos = PhysicalPosition::new(0, 0);
+        let aligned_size = PhysicalSize::new(2560, 1380);
+        assert_eq!(writes(area, aligned_pos, aligned_size), (false, false));
+        assert_eq!(
+            writes(area, aligned_pos, PhysicalSize::new(1280, 720)),
+            (true, false)
+        );
+        assert_eq!(
+            writes(area, PhysicalPosition::new(100, 0), aligned_size),
+            (false, true)
+        );
+        // Both differ: resize is planned and position is re-checked afterwards.
+        assert_eq!(
+            writes(
+                area,
+                PhysicalPosition::new(100, 20),
+                PhysicalSize::new(1280, 720)
+            ),
+            (true, true)
+        );
+    }
+
+    #[test]
+    fn scales_css_rects_to_physical_pixels() {
+        assert_eq!(
+            scale_rects(&[[10.0, 20.0, 300.0, 120.0]], 1.0),
+            vec![[10, 20, 310, 140]]
+        );
+        assert_eq!(
+            scale_rects(&[[10.0, 20.0, 300.0, 120.0]], 1.5),
+            vec![[15, 30, 465, 210]]
+        );
+        assert_eq!(
+            scale_rects(&[[-20.0, 4.0, 100.0, 40.0]], 2.0),
+            vec![[-40, 8, 160, 88]]
+        );
+    }
+
+    #[test]
+    fn scaled_rects_round_shared_edges_consistently() {
+        let rects = [[0.0, 0.0, 100.0, 100.0], [100.0, 0.0, 100.0, 100.0]];
+        assert_eq!(
+            scale_rects(&rects, 1.25),
+            vec![[0, 0, 125, 125], [125, 0, 250, 125]]
+        );
+        assert_eq!(
+            scale_rects(&[[1.0, 3.0, 10.0, 10.0]], 1.25),
+            vec![[1, 4, 14, 16]]
+        );
+    }
+
+    #[test]
+    fn degenerate_and_invalid_rects_are_dropped() {
+        let rects = [
+            [0.0, 0.0, 0.0, 10.0],
+            [0.0, 0.0, 10.0, -1.0],
+            [f64::NAN, 0.0, 10.0, 10.0],
+            [0.0, f64::INFINITY, 10.0, 10.0],
+            [0.0, 0.0, 0.1, 0.1],
+            [5.0, 6.0, 7.0, 8.0],
+        ];
+        assert_eq!(scale_rects(&rects, 1.0), vec![[0, 0, 1, 1], [5, 6, 12, 14]]);
+        assert!(scale_rects(&[], 1.5).is_empty());
+    }
+
+    #[test]
+    fn invalid_scale_falls_back_to_identity_and_clamps() {
+        assert_eq!(
+            scale_rects(&[[2.0, 3.0, 4.0, 5.0]], 0.0),
+            vec![[2, 3, 6, 8]]
+        );
+        assert_eq!(
+            scale_rects(&[[2.0, 3.0, 4.0, 5.0]], f64::NAN),
+            vec![[2, 3, 6, 8]]
+        );
+        let huge = scale_rects(&[[1e20, -1e20, 1e20, 1e20]], 1.0);
+        assert_eq!(huge, vec![[i32::MAX, i32::MIN, i32::MAX, 0]]);
+        assert_eq!(
+            scale_rects(&[[1e20, 1e20, 1e20, 1e20]], 1.0),
+            vec![[i32::MAX, i32::MAX, i32::MAX, i32::MAX]]
+        );
+    }
+}

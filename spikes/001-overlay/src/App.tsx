@@ -1,53 +1,443 @@
-import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import './App.css';
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  createSpace,
+  decode,
+  fit,
+  note,
+  themes,
+  zoom,
+  type Layout,
+  type Space,
+  type Card,
+  type View,
+} from "./layout";
+import "./App.css";
 
 const win = getCurrentWindow();
-const release = () => invoke('passive');
-
+const release = () => invoke("passive");
 function useNativeValue(event: string, command: string, initial: string) {
-  const [value, setValue] = useState(initial);
+  const [value, set] = useState(initial);
   useEffect(() => {
     let stale = false;
-    const sub = win.listen<string>(event, e => {
+    const sub = win.listen<string>(event, (e) => {
       stale = true;
-      setValue(e.payload);
+      set(e.payload);
     });
-    sub.then(() => invoke<string>(command)).then(v => { if (!stale) setValue(v); });
-    return () => { stale = true; sub.then(off => off()); };
+    sub
+      .then(() => invoke<string>(command))
+      .then((v) => {
+        if (!stale) set(v);
+      });
+    return () => {
+      stale = true;
+      sub.then((off) => off());
+    };
   }, [event, command]);
   return value;
 }
 
 export default function App() {
-  const mode = useNativeValue('mode', 'current_mode', 'Passive');
-  const keys = useNativeValue('shortcuts', 'shortcuts', 'Tray');
-  const [focused, setFocused] = useState(document.hasFocus());
-  const editing = mode === 'Editing';
-  const active = editing || mode === 'Interactive';
+  const mode = useNativeValue("mode", "current_mode", "Passive");
+  const keys = useNativeValue("shortcuts", "shortcuts", "Tray");
+  const [initial, set] = useState<Layout>();
+  const [error, fail] = useState("");
+  const [focused, focus] = useState(document.hasFocus());
   useEffect(() => {
-    const sync = () => setFocused(document.hasFocus());
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') void release(); };
-    window.addEventListener('focus', sync);
-    window.addEventListener('blur', sync);
-    window.addEventListener('keydown', escape);
-    sync();
+    let live = true;
+    invoke<string | null>("load_layout")
+      .then((raw) => {
+        if (!live) return;
+        if (raw !== null) set(decode(raw));
+        else {
+          const s = createSpace("Main");
+          set({ version: 1, spaces: [s], active: s.id });
+        }
+      })
+      .catch((e) => fail(String(e)));
+    const sync = () => focus(document.hasFocus());
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") void release();
+    };
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", sync);
+    window.addEventListener("keydown", escape);
     return () => {
-      window.removeEventListener('focus', sync);
-      window.removeEventListener('blur', sync);
-      window.removeEventListener('keydown', escape);
+      live = false;
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", sync);
+      window.removeEventListener("keydown", escape);
     };
   }, []);
-  const highlight = active && focused;
-  return <main className={[active && 'active', highlight && 'focused', editing && 'editing'].filter(Boolean).join(' ')}>
-    <header data-tauri-drag-region>LAZY DESKTOP <span>{highlight ? 'FOCUSED' : active ? 'UNFOCUSED' : ' / 01'}</span><button onClick={() => win.close()} aria-label="Quit">×</button></header>
-    <section><b>{active ? mode : 'Click-through'}</b>
-      {active && <button onClick={() => invoke('edit')}>{editing ? 'Done' : 'Edit'}</button>}
-      <button onClick={release} disabled={!active}>{active ? 'Release · Esc' : 'Passive'}</button>
-    </section>
-    <textarea hidden={editing} readOnly={!active || editing} aria-label="Session note" placeholder="Type a note, hide the panel, then bring it back. Your text stays until you quit." />
-    {editing && <div data-tauri-drag-region style={{height:100, cursor:'move', padding:12}}>Drag here to move the panel. Choose Done to resume typing or Esc to release focus.</div>}
-    <footer><kbd>{keys}</kbd> Interact / Hide</footer>
-  </main>;
+  if (error)
+    return (
+      <aside>
+        Could not load workspace: {error}{" "}
+        <button onClick={release}>Release</button>
+      </aside>
+    );
+  return (
+    initial && (
+      <Workspace initial={initial} mode={mode} keys={keys} focused={focused} />
+    )
+  );
+}
+
+type Gesture = {
+  pointer: number;
+  x: number;
+  y: number;
+  view: View;
+  card?: Card;
+  resize: boolean;
+};
+function Workspace({
+  initial,
+  mode,
+  keys,
+  focused,
+}: {
+  initial: Layout;
+  mode: string;
+  keys: string;
+  focused: boolean;
+}) {
+  const [doc, setDoc] = useState(initial);
+  const [status, setStatus] = useState("");
+  const [name, setName] = useState<string | null>(null);
+  const [remove, confirmRemove] = useState("");
+  const [revision, refresh] = useState(0);
+  const drag = useRef<Gesture | null>(null);
+  const saving = useRef(Promise.resolve());
+  const editing = mode === "Editing",
+    active = editing || mode === "Interactive";
+  const space = doc.spaces.find((s) => s.id === doc.active)!;
+  const { view, cards } = space;
+  const change = (delta: Partial<Space>) =>
+    setDoc((d) => ({
+      ...d,
+      spaces: d.spaces.map((s) => (s.id === space.id ? { ...s, ...delta } : s)),
+    }));
+  const update = (id: string, delta: Partial<Card>) =>
+    change({ cards: cards.map((c) => (c.id === id ? { ...c, ...delta } : c)) });
+  const frame = () => fit(cards, innerWidth, innerHeight);
+  const fitAll = () => change({ view: frame() });
+  const adjust = (factor: number, x = innerWidth / 2, y = innerHeight / 2) =>
+    change({ view: zoom(view, x, y, view.z * factor) });
+  const save = useRef(0);
+  useEffect(() => {
+    if (doc === initial) return;
+    const id = ++save.current;
+    setStatus("Saving…");
+    const persist = () => {
+      saving.current = saving.current.then(async () => {
+        if (id !== save.current) return;
+        try {
+          await invoke("save_layout", { document: JSON.stringify(doc) });
+          if (id === save.current) setStatus("Saved");
+        } catch (e) {
+          setStatus(`Save failed: ${e}`);
+        }
+      });
+    };
+    if (!drag.current) {
+      persist();
+      return;
+    }
+    const timeout = setTimeout(persist, 100);
+    return () => clearTimeout(timeout);
+  }, [doc, initial]);
+  useEffect(() => {
+    drag.current = null;
+    confirmRemove("");
+    setName(null);
+  }, [mode, doc.active]);
+  useEffect(() => {
+    const resized = () => refresh((n) => n + 1);
+    window.addEventListener("resize", resized);
+    const sub = win.listen("fit-workspace", resized);
+    return () => {
+      window.removeEventListener("resize", resized);
+      sub.then((off) => off());
+    };
+  }, []);
+  const handled = useRef(0);
+  useLayoutEffect(() => {
+    const recover = handled.current !== revision;
+    handled.current = revision;
+    const outside = cards.some(
+      (c) =>
+        view.x + (c.x + c.w) * view.z < 32 ||
+        view.y + (c.y + c.h) * view.z < 68 ||
+        view.x + c.x * view.z > innerWidth - 32 ||
+        view.y + c.y * view.z > innerHeight - 32,
+    );
+    if (innerWidth > 0 && innerHeight > 0 && (recover || outside)) fitAll();
+  }, [revision, doc.active]);
+  useLayoutEffect(() => {
+    if (mode !== "Interactive") {
+      void invoke("hit_regions", { rects: null });
+      return;
+    }
+    const rects = Array.from(
+      document.querySelectorAll("nav, section:not([hidden]) article, aside"),
+    ).map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [x, y, width, height];
+    });
+    invoke("hit_regions", { rects }).catch(() => void release());
+  }, [
+    mode,
+    doc.active,
+    revision,
+    keys,
+    status.startsWith("Save failed"),
+    view,
+    cards.map((c) => [c.x, c.y, c.w, c.h].join(",")).join(";"),
+  ]);
+  function begin(e: React.PointerEvent, card?: Card, resize = false) {
+    if (!editing || e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    e.currentTarget.closest("main")!.setPointerCapture(e.pointerId);
+    drag.current = {
+      pointer: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      card,
+      resize,
+      view,
+    };
+    if (card) change({ cards: [...cards.filter((c) => c !== card), card] });
+  }
+  function move(e: React.PointerEvent) {
+    const g = drag.current;
+    if (!editing || !g || g.pointer !== e.pointerId) return;
+    const dx = e.clientX - g.x,
+      dy = e.clientY - g.y,
+      c = g.card;
+    if (!c) change({ view: { ...g.view, x: g.view.x + dx, y: g.view.y + dy } });
+    else
+      update(
+        c.id,
+        g.resize
+          ? {
+              w: Math.max(240, c.w + dx / view.z),
+              h: Math.max(150, c.h + dy / view.z),
+            }
+          : { x: c.x + dx / view.z, y: c.y + dy / view.z },
+      );
+  }
+  const end = () => {
+    if (drag.current) {
+      drag.current = null;
+      setDoc((d) => ({ ...d }));
+    }
+  };
+  function add() {
+    const offset = (cards.length % 5) * 26;
+    const card = note(
+      (innerWidth / 2 - view.x) / view.z - 168 + offset,
+      (innerHeight / 2 - view.y) / view.z - 110 + offset,
+      cards.length + 1,
+    );
+    change({ cards: [...cards, card] });
+  }
+  const problem = status.startsWith("Save failed");
+  return (
+    <main
+      data-theme={space.theme}
+      className={`${editing ? "editing" : ""} ${active && focused ? "focused" : ""}`}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+    >
+      <div
+        className="backdrop"
+        onPointerDown={(e) => begin(e)}
+        onWheel={(e) => {
+          if (editing)
+            adjust(Math.exp(-e.deltaY * 0.001), e.clientX, e.clientY);
+        }}
+        style={{
+          backgroundPosition: `${view.x}px ${view.y}px`,
+          backgroundSize: `${Math.max(12, 24 * view.z)}px ${Math.max(12, 24 * view.z)}px`,
+        }}
+      />
+      {doc.spaces.map((s) => (
+        <section
+          hidden={s !== space}
+          key={s.id}
+          style={{
+            transform: `translate(${s.view.x}px,${s.view.y}px) scale(${s.view.z})`,
+          }}
+        >
+          {s.cards.map((c, index) => (
+            <article
+              key={c.id}
+              style={{
+                left: c.x,
+                top: c.y,
+                width: c.w,
+                height: c.h,
+                zIndex: index,
+                opacity: c.opacity / 100,
+              }}
+            >
+              <header onPointerDown={(e) => begin(e, c)}>
+                <i />
+                {editing ? (
+                  <input
+                    aria-label="Note title"
+                    maxLength={48}
+                    value={c.title}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onChange={(e) => update(c.id, { title: e.target.value })}
+                  />
+                ) : (
+                  <strong>{c.title || "Untitled"}</strong>
+                )}
+                {editing && (
+                  <button
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() =>
+                      remove === c.id
+                        ? change({ cards: cards.filter((a) => a !== c) })
+                        : confirmRemove(c.id)
+                    }
+                  >
+                    {remove === c.id ? "Confirm remove" : "×"}
+                  </button>
+                )}
+              </header>
+              <textarea
+                aria-label={c.title || "Note"}
+                readOnly={mode !== "Interactive"}
+                placeholder="Write a note…"
+                value={c.text}
+                onChange={(e) => update(c.id, { text: e.target.value })}
+              />
+              {editing && (
+                <footer>
+                  <button
+                    title="Send to back"
+                    onClick={() =>
+                      change({ cards: [c, ...cards.filter((a) => a !== c)] })
+                    }
+                  >
+                    Back
+                  </button>
+                  <input
+                    aria-label="Opacity"
+                    type="range"
+                    min="25"
+                    max="100"
+                    value={c.opacity}
+                    onChange={(e) =>
+                      update(c.id, { opacity: Number(e.target.value) })
+                    }
+                  />
+                  {c.opacity}%
+                  <button
+                    className="resize"
+                    aria-label="Resize"
+                    onPointerDown={(e) => begin(e, c, true)}
+                  >
+                    ◢
+                  </button>
+                </footer>
+              )}
+            </article>
+          ))}
+        </section>
+      ))}
+      {active && (
+        <nav>
+          <b title={keys}>LD</b>
+          <select
+            aria-label="Workspace"
+            value={space.id}
+            onChange={(e) => setDoc({ ...doc, active: e.target.value })}
+          >
+            {doc.spaces.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          {editing && (
+            <>
+              <button onClick={() => setName("")}>New workspace</button>
+              <button onClick={add}>Add note</button>
+              <select
+                aria-label="Theme"
+                value={space.theme}
+                onChange={(e) =>
+                  change({ theme: e.target.value as Space["theme"] })
+                }
+              >
+                {themes.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+              <button aria-label="Zoom out" onClick={() => adjust(0.8)}>
+                −
+              </button>
+              <button title="Reset zoom" onClick={() => adjust(1 / view.z)}>
+                {Math.round(view.z * 100)}%
+              </button>
+              <button aria-label="Zoom in" onClick={() => adjust(1.25)}>
+                +
+              </button>
+            </>
+          )}
+          <button onClick={fitAll}>Fit</button>
+          <button className="primary" onClick={() => invoke("edit")}>
+            {editing ? "Done" : "Edit"}
+          </button>
+          <button onClick={release}>Release · Esc</button>
+          {editing && !problem && <small>{status}</small>}
+        </nav>
+      )}
+      {editing && name !== null && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const s = createSpace(name.trim());
+            setDoc({ ...doc, active: s.id, spaces: [...doc.spaces, s] });
+            setName(null);
+          }}
+        >
+          <input
+            autoFocus
+            aria-label="Workspace name"
+            placeholder="Workspace name"
+            maxLength={32}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button
+            className="primary"
+            disabled={
+              !name.trim() ||
+              doc.spaces.some(
+                (s) => s.name.toLowerCase() === name.trim().toLowerCase(),
+              )
+            }
+          >
+            Create
+          </button>
+          <button type="button" onClick={() => setName(null)}>
+            Cancel
+          </button>
+        </form>
+      )}
+      {problem && (
+        <aside>
+          {status} <button onClick={() => setDoc({ ...doc })}>Retry</button>
+        </aside>
+      )}
+    </main>
+  );
 }

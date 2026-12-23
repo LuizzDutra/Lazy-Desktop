@@ -2,6 +2,8 @@ mod controls;
 mod displays;
 mod focus;
 mod mode;
+mod storage;
+mod surface;
 use mode::{Action, Mode};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -23,6 +25,10 @@ fn apply(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()
             displays::recover(w)?;
         } else {
             displays::ensure_visible(w)?;
+        }
+        surface::place(w, action == Action::Recover)?;
+        if action == Action::Recover {
+            w.emit("fit-workspace", ())?;
         }
         if *mode == Mode::Hidden {
             w.show()?;
@@ -71,20 +77,23 @@ pub fn run() {
         .manage(Mutex::new(Mode::Hidden))
         .setup(|app| {
             controls::install(app)?;
-            dispatch(app.handle(), Action::Recover);
+            dispatch(app.handle(), Action::Visibility);
             Ok(())
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. })
                 && let Some(w) = window.get_webview_window("main")
             {
-                let _ = displays::ensure_visible(&w);
+                let _ = surface::place(&w, false);
             }
         })
         .invoke_handler(tauri::generate_handler![
             passive,
             edit,
             current_mode,
+            storage::load_layout,
+            storage::save_layout,
+            surface::hit_regions,
             controls::shortcuts
         ])
         .run(tauri::generate_context!())

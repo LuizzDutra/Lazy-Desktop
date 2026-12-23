@@ -20,6 +20,7 @@ impl Mode {
     pub fn next(self, action: Action) -> Self {
         use Action::*;
         match action {
+            Release if self == Self::Hidden => Self::Hidden,
             Toggle if !self.active() => Self::Interactive,
             Visibility if self != Self::Hidden => Self::Hidden,
             Edit if self == Self::Editing => Self::Interactive,
@@ -40,6 +41,7 @@ fn hiding_disarms_input() {
     assert_eq!(Interactive.next(Action::Visibility), Hidden);
     assert_eq!(Passive.next(Action::Visibility), Hidden);
     assert_eq!(Hidden.next(Action::Visibility), Passive);
+    assert_eq!(Hidden.next(Action::Release), Hidden);
     assert_eq!(Hidden.next(Action::Toggle), Interactive);
 }
 #[test]
