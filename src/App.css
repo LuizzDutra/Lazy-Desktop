@@ -182,6 +182,31 @@ aside {
 form {
   top: 74px;
 }
+.shortcut-settings {
+  width: 390px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-height: calc(100vh - 86px);
+}
+.shortcut-settings select {
+  max-width: 100%;
+}
+.shortcut-settings label,
+.shortcut-settings div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.shortcut-settings div {
+  justify-content: flex-end;
+}
+.shortcut-settings [role="alert"] {
+  color: #ffadad;
+}
 .delete-workspace {
   width: 460px;
   flex-wrap: wrap;

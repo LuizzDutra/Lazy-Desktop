@@ -130,7 +130,9 @@ pub fn run() {
             terminal::term_input,
             terminal::term_stop,
             terminal::term_resize,
-            controls::shortcuts
+            controls::shortcuts,
+            controls::shortcut_keys,
+            controls::set_shortcuts
         ])
         .build(tauri::generate_context!())
         .expect("Could not start overlay")

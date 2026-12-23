@@ -18,7 +18,8 @@ Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click
 
 ## Controls
 
-- Press **Ctrl+Shift+F9** to interact. Click a note to type. Press **Esc** to release focus or **Ctrl+Shift+F10** to hide/show. Passive mode lets clicks through except on dedicated action buttons.
+- To customize global shortcuts, open **Edit → Shortcuts**. Type the combinations for **Interact / Release** and **Hide / Show** (for example, `Ctrl+Alt+K` and `Ctrl+Alt+H`) and select **Save**. To restore the defaults, choose the first preset and save. The three original presets also remain available from the tray.
+- By default, press **Ctrl+Shift+F9** to interact. Click a note to type. Press **Esc** to release focus or **Ctrl+Shift+F10** to hide/show. Passive mode lets clicks through except on dedicated action buttons.
 - Choose **Edit** to arrange your workspace. Drag a note by its dotted grip to bring it forward, pull the lower-right handle to resize, or choose **Back** to send it behind other notes. Change the title, opacity or theme. **×** removes a note after confirmation.
 - Drag the grid to pan and scroll on it to zoom around the pointer. **Fit** brings all notes into view. The camera and relative widget positions survive restarting Lazy Desktop or resizing the overlay. Use the workspace selector to switch layouts and **New workspace** to create one. **Done** returns to typing.
 - In **Edit**, select a workspace and choose **Delete workspace**. Confirm to remove all its widgets and stop its running terminals. This cannot be undone. You must keep at least one workspace.

@@ -25,6 +25,7 @@ import {
 } from "./layout";
 import "./App.css";
 import { lazy, Suspense } from "react";
+import { ShortcutSettings } from "./ShortcutSettings";
 import { Web } from "./Web";
 import { Clock, MarkdownNote } from "./Notes";
 const Shell = lazy(() => import("./Shell"));
@@ -185,6 +186,7 @@ function Workspace({
   const [doc, setDoc] = useState(initial);
   const [status, setStatus] = useState("");
   const [name, setName] = useState<string | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [remove, confirmRemove] = useState("");
   const [revision, refresh] = useState(0);
@@ -246,6 +248,7 @@ function Workspace({
     confirmRemove("");
     setName(null);
     setDeleting(null);
+    setShowShortcuts(false);
   }, [mode, doc.active]);
   useEffect(() => {
     const resized = () => refresh((n) => n + 1);
@@ -643,6 +646,7 @@ function Workspace({
               <button
                 onClick={() => {
                   setDeleting(null);
+                  setShowShortcuts(false);
                   setName("");
                 }}
               >
@@ -657,6 +661,7 @@ function Workspace({
                 }
                 onClick={() => {
                   setName(null);
+                  setShowShortcuts(false);
                   setDeleting(space.id);
                 }}
               >
@@ -689,6 +694,16 @@ function Workspace({
                   <option key={t}>{t}</option>
                 ))}
               </select>
+              <button
+                title={keys}
+                onClick={() => {
+                  setDeleting(null);
+                  setName(null);
+                  setShowShortcuts(!showShortcuts);
+                }}
+              >
+                Shortcuts
+              </button>
               <button aria-label="Zoom out" onClick={() => adjust(0.8)}>
                 −
               </button>
@@ -710,6 +725,9 @@ function Workspace({
           </button>
           {editing && !problem && <small>{status}</small>}
         </nav>
+      )}
+      {editing && showShortcuts && (
+        <ShortcutSettings key={keys} close={() => setShowShortcuts(false)} />
       )}
       {editing && deleting === space.id && (
         <form
