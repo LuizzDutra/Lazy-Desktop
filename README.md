@@ -1,9 +1,47 @@
 # Lazy Desktop
 
-Windows-first overlay for arranging persistent notes over other applications. See the [build instructions and controls](spikes/001-overlay/README.md).
+A Windows-first, click-through workspace for notes, Markdown, clocks and local terminals over games and other applications. It uses React and TypeScript on a transparent Tauri 2 window, without game hooks, process inspection or input automation.
 
-From PowerShell in this directory, run the local build with `./start.cmd`. For a fresh checkout, build the spike first.
+## Build on Windows
 
-## Measure the overlay
+Use Node.js 24 with npm, Rust stable MSVC, Visual Studio C++ build tools, the Windows SDK and WebView2. Run these commands from the repository root:
 
-With one copy running, run `./scripts/measure.ps1 -Seconds 60` in PowerShell from this directory. Repeat in passive and hidden modes. Compare machine CPU and combined working set, including WebView2. Shared pages may be counted more than once. This does not measure game FPS.
+```powershell
+npm ci
+npm test
+npm run tauri build -- --no-bundle
+cargo test --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+.\start.cmd
+```
+
+Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click the tray icon for **Recover** (fit the workspace on the primary monitor), **Interact**, **Hide/show**, **Edit**, **Shortcut settings** or **Quit**. Choose Ctrl+Shift+F9/F10, Ctrl+Alt+F9/F10 or Ctrl+Shift+F7/F8. The first key toggles interaction, the second toggles visibility. If registration fails at startup, use the tray to choose another pair.
+
+## Controls
+
+- Press **Ctrl+Shift+F9** to interact. Click a note to type. Press **Esc** to release focus or **Ctrl+Shift+F10** to hide/show. Passive mode lets clicks through except on dedicated action buttons.
+- Choose **Edit** to arrange your workspace. Drag a note by its dotted grip to bring it forward, pull the lower-right handle to resize, or choose **Back** to send it behind other notes. Change the title, opacity or theme. **×** removes a note after confirmation.
+- Drag the grid to pan and scroll on it to zoom around the pointer. **Fit** brings all notes into view. The camera and relative widget positions survive restarting Lazy Desktop or resizing the overlay. Use the workspace selector to switch layouts and **New workspace** to create one. **Done** returns to typing.
+- Use the tray to quit. Notes, layout, camera and style are saved locally as a versioned document in `workspaces.sqlite3` in the application data directory. Text is not encrypted. Avoid storing secrets. Switching or hiding workspaces does not discard the mounted widgets.
+
+Drag the **⠿ LD** handle to move the toolbar in interactive or edit mode. Double-click it to return to the top center. The position is saved locally across restarts.
+
+## Widgets
+
+In **Edit**, choose **+ Add widget** and select a widget or action button. Select **Done** to interact. Existing plain notes stay editable as before.
+
+- **Terminal:** Select **Start shell** to open a local PowerShell session on Windows. It starts in your home folder without loading your PowerShell profile. You can run `hermes` there if it is on your PATH. Escape goes to the focused terminal; use the global shortcut or **Release** to return to the other app. Hiding the overlay or changing workspaces leaves the shell running. `exit`, **Stop** followed by confirmation, removing the terminal or quitting the app ends the session. On restart the layout returns, not the running process. Terminal output isn't stored in the layout database. Shells and commands can still keep their own history. Run only commands you trust.
+- **Interact / Release button** and **Hide button**: Drag the button face in Edit mode and resize from the bottom right. Select Done to use it. On Windows these buttons remain clickable when the rest of the overlay passes clicks through. Interact switches to Release when active. Hide hides everything, including the buttons; restore from the tray or with the visibility shortcut.
+- **Markdown:** Select **Open file** to import a UTF-8 `.md`, `.markdown` or `.txt` file. Confirm before replacing existing text. Changes autosave to the workspace, not to the original file.
+- **Clock:** Local time and date, updated by the minute.
+
+## Canvas design
+
+The canvas uses pointer capture and a shared CSS transform rather than React Flow. This workspace needs rectangles, not graph connections. A single coordinate system also makes it possible to pass visible widget bounds to Windows for interactive click routing. Edit mode uses the full monitor, including the strip reserved for the taskbar. No frame loop runs when idle. Compare separate windows if frame-time or input problems appear with the larger surface.
+
+## Repository layout
+
+- `src/` — React canvas, widgets, layout validation and styling.
+- `src-tauri/` — Rust application, Windows integration, storage and Tauri configuration.
+- `tests/` — frontend layout tests. Rust tests live alongside the native modules.
+- `scripts/` — Windows measurement tools. See [testing and performance](docs/testing.md).
+- `spikes/` — optional, Git-ignored experiments. The application builds without this directory. Give each runnable experiment its own Tauri identifier so it cannot take over the main instance or change your saved workspace.

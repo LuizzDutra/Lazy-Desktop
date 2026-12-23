@@ -1,0 +1,33 @@
+# Testing Lazy Desktop
+
+From the repository root, run `npm test` and `npm run build` for the frontend. Check the native code with:
+
+```powershell
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo test --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+cargo clippy --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol -- -D warnings
+```
+
+Follow the [build and controls guide](../README.md) before running the desktop checks.
+
+## Measure the overlay
+
+With one copy running, run `./scripts/measure.ps1 -Seconds 60` in PowerShell from the repository root. Repeat in passive and hidden modes. Compare machine CPU and combined working set, including WebView2. Shared pages may be counted more than once. This does not measure game FPS.
+
+## PoE 2 field test
+
+Use borderless fullscreen. From a safe location, repeat the controls in the guide. Check that Escape returns keyboard control without another click. Compare the same stationary scene with the overlay closed, passive and hidden. Warm up first, keep graphics settings and frame cap fixed, and record frame time and FPS from the game's own display for 60 seconds per run. Repeat in reverse order. Don't infer game performance from overlay CPU alone.
+
+## Runtime regression checks
+
+The highlighted borders indicate keyboard focus, not just permission to interact. Leave the panel interactive, switch from one external window to another, click back into the panel and type. Release with Escape, the interaction shortcut, then hide in separate runs. In each case the last external window should receive focus. If you release while another window already has focus, it must keep it.
+
+Choose **Edit** to move a note without editing text. **Done** returns to interactive mode. Launching a second copy should recover the existing panel on the primary monitor in passive mode, without clearing the note or resetting the saved camera and widget positions.
+
+## Earlier Windows playtests
+
+The original Windows spike passed two mode tests. Over a controlled desktop window, a click reached the window underneath, both Escape and the toggle restored foreground focus, and hide/show returned to click-through. Two observed hotkey-to-foreground checks took 30 and 24 ms including polling, not a render benchmark. The controlled window needed an actual foreground click for a reliable focus test.
+
+In a PoE 2 playtest the player saw no noticeable FPS change. The frame-time graph suggested a possible 0.5–1 ms increase and brief spikes of about 2 ms when switching modes or hiding/showing the overlay. These are estimates, not a controlled comparison. Over 60.03 seconds, the overlay and six WebView2 processes used 0.2% of machine CPU and averaged 372.3 MB combined working set (373.5 MB peak).
+
+The player confirmed both the keyboard focus indicator and focus restoration across applications in PoE 2. With 70 notes open on the work-area canvas, the player reported frame times comparable to the original panel while stationary. The only noticeable change was during panning. This was a playtest, not a controlled benchmark. Physical monitor removal, mixed-DPI hardware and other operating systems remain unverified.
