@@ -288,7 +288,12 @@ function Workspace({
       const { x, y, width, height } = el.getBoundingClientRect();
       return [x, y, width, height];
     });
-    invoke("hit_regions", { rects }).catch(() => void release());
+    // With only the toolbar visible, match its rounded outline in Windows too.
+    const cornerRadius =
+      rects.length === 1 && nav.current
+        ? parseFloat(getComputedStyle(nav.current).borderTopLeftRadius)
+        : null;
+    invoke("hit_regions", { rects, cornerRadius }).catch(() => void release());
   }, [
     mode,
     position,

@@ -105,8 +105,12 @@ pub fn place(w: &WebviewWindow, primary: bool) -> tauri::Result<()> {
 /// Restricts mouse input to the given CSS-pixel rectangles (`x, y, width,
 /// height`) or restores the full window when `rects` is `None`.
 #[tauri::command]
-pub fn hit_regions(window: WebviewWindow, rects: Option<Vec<[f64; 4]>>) -> Result<(), String> {
-    platform::apply(&window, rects.as_deref())
+pub fn hit_regions(
+    window: WebviewWindow,
+    rects: Option<Vec<[f64; 4]>>,
+    corner_radius: Option<f64>,
+) -> Result<(), String> {
+    platform::apply(&window, rects.as_deref(), corner_radius)
 }
 
 #[cfg(windows)]
@@ -114,14 +118,61 @@ mod platform {
     use super::scale_rects;
     use windows_sys::Win32::{
         Foundation::HWND,
-        Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_OR, SetWindowRgn},
+        Graphics::Gdi::{
+            CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, HRGN, RGN_OR, SetWindowRgn,
+        },
     };
 
     fn error(action: &str) -> String {
         format!("{action} failed: {}", std::io::Error::last_os_error())
     }
 
-    pub fn apply(w: &tauri::WebviewWindow, rects: Option<&[[f64; 4]]>) -> Result<(), String> {
+    fn create_part([left, top, right, bottom]: [i32; 4], diameter: i32) -> HRGN {
+        // Chromium can treat a simple rectangular region as occluding the whole
+        // monitor-sized HWND. A rounded toolbar produces a complex region instead.
+        if diameter > 0 {
+            // GDI's rounded rectangle otherwise ends one pixel short of CreateRectRgn.
+            unsafe {
+                CreateRoundRectRgn(
+                    left,
+                    top,
+                    right.saturating_add(1),
+                    bottom.saturating_add(1),
+                    diameter,
+                    diameter,
+                )
+            }
+        } else {
+            unsafe { CreateRectRgn(left, top, right, bottom) }
+        }
+    }
+
+    #[test]
+    fn toolbar_region_is_complex_and_keeps_controls_clickable() {
+        use windows_sys::Win32::Graphics::Gdi::{COMPLEXREGION, GetRgnBox, PtInRegion};
+        for scale in [1.0, 1.25, 2.0] {
+            let bounds = scale_rects(&[[20.0, 12.0, 480.0, 44.0]], scale)[0];
+            let region = create_part(bounds, (24.0 * scale).round() as i32);
+            assert!(!region.is_null());
+            let mut rect = Default::default();
+            unsafe {
+                assert_eq!(GetRgnBox(region, &mut rect), COMPLEXREGION);
+                let [l, t, r, b] = bounds;
+                assert_eq!([rect.left, rect.top, rect.right, rect.bottom], bounds);
+                assert_eq!(PtInRegion(region, l, t), 0);
+                for x in [l + 6, (l + r) / 2, r - 6] {
+                    assert_ne!(PtInRegion(region, x, (t + b) / 2), 0);
+                }
+                DeleteObject(region);
+            }
+        }
+    }
+
+    pub fn apply(
+        w: &tauri::WebviewWindow,
+        rects: Option<&[[f64; 4]]>,
+        corner_radius: Option<f64>,
+    ) -> Result<(), String> {
         let hwnd = w.hwnd().map_err(|e| e.to_string())?.0 as HWND;
         let Some(rects) = rects else {
             // No region: the whole window intercepts mouse input again.
@@ -133,13 +184,18 @@ mod platform {
         let scale = w.scale_factor().map_err(|e| e.to_string())?;
         let scaled = scale_rects(rects, scale);
         let mut region: HRGN = std::ptr::null_mut();
-        for [left, top, right, bottom] in scaled {
-            let part = unsafe { CreateRectRgn(left, top, right, bottom) };
+        let diameter = (corner_radius.unwrap_or_default() * scale * 2.0).round() as i32;
+        for bounds in scaled {
+            let part = create_part(bounds, diameter);
             if part.is_null() {
                 if !region.is_null() {
                     unsafe { DeleteObject(region) };
                 }
-                return Err(error("CreateRectRgn"));
+                return Err(error(if diameter > 0 {
+                    "CreateRoundRectRgn"
+                } else {
+                    "CreateRectRgn"
+                }));
             }
             if region.is_null() {
                 region = part;
@@ -170,7 +226,11 @@ mod platform {
 
 #[cfg(not(windows))]
 mod platform {
-    pub fn apply(_: &tauri::WebviewWindow, _: Option<&[[f64; 4]]>) -> Result<(), String> {
+    pub fn apply(
+        _: &tauri::WebviewWindow,
+        _: Option<&[[f64; 4]]>,
+        _: Option<f64>,
+    ) -> Result<(), String> {
         Ok(())
     }
 }
