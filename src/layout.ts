@@ -155,6 +155,11 @@ export function zoom(view: View, x: number, y: number, target: number): View {
     z,
   };
 }
+export function terminalViewport(z: number) {
+  // xterm hit-tests in untransformed CSS pixels, so scale the grid, not its pixels.
+  return { scale: 1 / z, size: `${100 * z}%`, fontSize: 14 * z };
+}
+
 export type DragSource = "canvas" | "header" | "resize" | "grip" | "action";
 export function canDrag(mode: string, source: DragSource) {
   return (

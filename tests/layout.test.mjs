@@ -17,6 +17,15 @@ test("versioned workspace survives a round trip; invalid layouts are refused", (
   }
 });
 
+test("terminal cells and mouse distances use the same pixels at workspace zoom", () => {
+  for (const z of [0.15, 0.75, 0.9, 1, 1.1, 2]) {
+    const { scale, size, fontSize } = layout.terminalViewport(z);
+    assert.equal(z * scale, 1);
+    assert.equal(size, `${100 * z}%`);
+    assert.equal(fontSize, 14 * z);
+  }
+});
+
 test("hidden widgets survive reload and only appear in Edit", () => {
   const space = layout.createSpace("Main");
   const card = layout.note(10, 20, 1);

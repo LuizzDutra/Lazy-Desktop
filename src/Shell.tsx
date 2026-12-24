@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { terminalViewport } from "./layout";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -17,7 +18,14 @@ function dispose(session: Session) {
   session.terminal.dispose();
   if (session.id !== undefined) void invoke("term_stop", { id: session.id });
 }
-export default function Shell({ interactive }: { interactive: boolean }) {
+export default function Shell({
+  interactive,
+  zoom,
+}: {
+  interactive: boolean;
+  zoom: number;
+}) {
+  const { scale, size, fontSize } = terminalViewport(zoom);
   const host = useRef<HTMLDivElement>(null);
   const current = useRef<Session | null>(null);
   const [status, setStatus] = useState<
@@ -35,6 +43,10 @@ export default function Shell({ interactive }: { interactive: boolean }) {
     setConfirm(false);
     if (!interactive) current.current?.terminal.blur();
   }, [interactive]);
+  useLayoutEffect(() => {
+    const session = current.current;
+    if (session) session.terminal.options.fontSize = fontSize;
+  }, [fontSize]);
   async function start() {
     if (!host.current || !interactive) return;
     if (current.current) dispose(current.current);
@@ -42,7 +54,7 @@ export default function Shell({ interactive }: { interactive: boolean }) {
     report("");
     const terminal = new Terminal({
       fontFamily: "Consolas, monospace",
-      fontSize: 14,
+      fontSize,
       scrollback: 3000,
       cursorBlink: false,
       theme: {
@@ -167,7 +179,13 @@ export default function Shell({ interactive }: { interactive: boolean }) {
         )}
       </div>
       {problem && <div role="alert">{problem}</div>}
-      <div ref={host} className="shell-host" />
+      <div className="shell-viewport">
+        <div
+          ref={host}
+          className="shell-host"
+          style={{ width: size, height: size, transform: `scale(${scale})` }}
+        />
+      </div>
     </div>
   );
 }

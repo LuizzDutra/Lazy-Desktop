@@ -523,6 +523,7 @@ function Workspace({
                   ) : c.kind === "terminal" ? (
                     <Suspense fallback={<small>Loading terminal…</small>}>
                       <Shell
+                        zoom={s.view.z}
                         interactive={interactive(s, c)}
                       />
                     </Suspense>

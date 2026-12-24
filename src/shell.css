@@ -26,10 +26,14 @@
   padding: 3px 7px;
   font-size: 12px;
 }
-.shell-host {
+.shell-viewport {
   flex: 1;
   min-height: 0;
   margin: 3px 8px 8px;
+  overflow: clip;
+}
+.shell-host {
+  transform-origin: top left;
   overflow: hidden;
   user-select: text;
 }
