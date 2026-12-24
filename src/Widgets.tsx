@@ -186,7 +186,7 @@ export function Widgets({
                     apply(item.ids, preset ? "only" : all ? "hide" : "show")
                   }
                 >
-                  <Icon name={preset ? "stack" : all ? "off" : "eye"} />
+                  <Icon name={preset ? "stack" : all ? "eye" : "off"} />
                   <span>
                     {item.name}
                     <small>
