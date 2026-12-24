@@ -17,7 +17,8 @@ type Props = Omit<
 > & {
   panel: Panel | null;
   open: (panel: Panel | null) => void;
-  editing: boolean;
+  undo?: () => void;
+  redo?: () => void;
   keys: string;
   status: string;
   adjust: (factor: number) => void;
@@ -33,6 +34,8 @@ export function Toolbar({
   panel,
   open,
   editing,
+  undo,
+  redo,
   keys,
   status,
   adjust,
@@ -182,6 +185,23 @@ export function Toolbar({
         {editing ? (
           <>
             {menu("add", "plus", "Add widget")}
+            {menu("widgets", "grid", "Widgets")}
+            <button
+              title="Undo layout (Ctrl+Z)"
+              aria-label="Undo layout"
+              disabled={!undo}
+              onClick={undo}
+            >
+              ↶
+            </button>
+            <button
+              title="Redo layout (Ctrl+Y)"
+              aria-label="Redo layout"
+              disabled={!redo}
+              onClick={redo}
+            >
+              ↷
+            </button>
             <div className="zoom">
               <button aria-label="Zoom out" onClick={() => adjust(0.8)}>
                 <Icon name="minus" />
@@ -256,6 +276,7 @@ export function Toolbar({
         >
           <Commands
             {...commands}
+            editing={editing}
             panel={panel}
             close={close}
             shortcuts={() => open("shortcuts")}

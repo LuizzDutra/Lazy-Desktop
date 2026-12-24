@@ -18,10 +18,15 @@ function dispose(session: Session) {
   session.terminal.dispose();
   if (session.id !== undefined) void invoke("term_stop", { id: session.id });
 }
+export type SessionState = "running" | "starting";
 export default function Shell({
   interactive,
   zoom,
+  id,
+  onLive,
 }: {
+  id: string;
+  onLive: (id: string, state?: SessionState) => void;
   interactive: boolean;
   zoom: number;
 }) {
@@ -31,6 +36,11 @@ export default function Shell({
   const [status, setStatus] = useState<
     "idle" | "starting" | "running" | "ended"
   >("idle");
+  useLayoutEffect(() => {
+    if (status !== "running" && status !== "starting") return;
+    onLive(id, status);
+    return () => onLive(id);
+  }, [id, status, onLive]);
   const [confirm, setConfirm] = useState(false);
   const [problem, report] = useState("");
   useEffect(

@@ -56,7 +56,7 @@ export function WidgetFrame({
               maximize();
           }}
         >
-          {interactive && !full && (
+          {interactive && !full && !card.locked && (
             <span
               className="grip"
               title="Drag to move"

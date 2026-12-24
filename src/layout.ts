@@ -30,12 +30,16 @@ export type Card = Rect & {
   frame?: (typeof frames)[number];
   kind?: Kind;
   hidden?: boolean;
+  locked?: boolean;
   id: string;
   title: string;
   text: string;
   opacity: number;
 };
+export type Selection = { name: string; ids: string[] };
 export type Space = {
+  groups?: Selection[];
+  presets?: Selection[];
   id: string;
   name: string;
   theme: (typeof themes)[number];
@@ -90,14 +94,23 @@ export function duplicateSpace(space: Space, spaces: Space[]): Space {
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? " copy" : ` copy ${n}`;
     const name = space.name.slice(0, 32 - suffix.length) + suffix;
-    if (!used.has(name.toLowerCase()))
+    if (!used.has(name.toLowerCase())) {
+      const ids = new Map(space.cards.map((c) => [c.id, crypto.randomUUID()]));
+      const remap = (items: Selection[]) =>
+        items.map((item) => ({
+          name: item.name,
+          ids: item.ids.map((id) => ids.get(id)!),
+        }));
       return {
-        ...space,
+        ...(space.groups && { groups: remap(space.groups) }),
+        ...(space.presets && { presets: remap(space.presets) }),
+        theme: space.theme,
         id: crypto.randomUUID(),
         name,
         view: { ...space.view },
-        cards: space.cards.map((c) => ({ ...c, id: crypto.randomUUID() })),
+        cards: space.cards.map((c) => ({ ...c, id: ids.get(c.id)! })),
       };
+    }
   }
 }
 
@@ -109,6 +122,55 @@ export function deleteWorkspace(doc: Layout, id: string): Layout {
   return { ...doc, spaces, active: (spaces[index] ?? spaces[index - 1]).id };
 }
 
+function validSelections(items: Selection[] | undefined, cards: Card[]) {
+  if (items === undefined) return true;
+  const ids = new Set(cards.map((c) => c.id));
+  const names = new Set<string>();
+  return (
+    Array.isArray(items) &&
+    items.every((item) => {
+      if (
+        typeof item?.name !== "string" ||
+        !item.name.trim() ||
+        names.has(item.name.toLowerCase())
+      )
+        return false;
+      names.add(item.name.toLowerCase());
+      return (
+        Array.isArray(item.ids) &&
+        item.ids.every((id) => ids.has(id)) &&
+        new Set(item.ids).size === item.ids.length
+      );
+    })
+  );
+}
+
+export function visibility(
+  cards: Card[],
+  ids: string[],
+  action: "show" | "hide" | "only",
+) {
+  const selected = new Set(ids);
+  return cards.map((c) => {
+    if (action !== "only" && !selected.has(c.id)) return c;
+    const hidden = action === "hide" || !selected.has(c.id);
+    return hidden === !!c.hidden ? c : { ...c, hidden };
+  });
+}
+
+export function withoutCard(space: Space, id: string) {
+  const prune = (items: Selection[]) =>
+    items.map((item) => ({
+      ...item,
+      ids: item.ids.filter((member) => member !== id),
+    }));
+  return {
+    cards: space.cards.filter((c) => c.id !== id),
+    groups: prune(space.groups ?? []),
+    presets: prune(space.presets ?? []),
+  };
+}
+
 export function decode(raw: string): Layout {
   const doc: Layout = JSON.parse(raw);
   const ids = new Set<string>();
@@ -116,6 +178,7 @@ export function decode(raw: string): Layout {
     typeof id === "string" && id.length > 0 && !ids.has(id) && !!ids.add(id);
   const valid = (c: Card) =>
     unique(c.id) &&
+    (c.locked === undefined || typeof c.locked === "boolean") &&
     (c.hidden === undefined || typeof c.hidden === "boolean") &&
     (c.kind === undefined || kinds.includes(c.kind)) &&
     (c.frame === undefined || frames.includes(c.frame)) &&
@@ -139,7 +202,9 @@ export function decode(raw: string): Layout {
         [s.view.x, s.view.y, s.view.z].every(Number.isFinite) &&
         s.view.z > 0 &&
         Array.isArray(s.cards) &&
-        s.cards.every(valid),
+        s.cards.every(valid) &&
+        validSelections(s.groups, s.cards) &&
+        validSelections(s.presets, s.cards),
     )
   ) {
     throw new Error(
@@ -181,6 +246,7 @@ export function terminalViewport(z: number) {
 
 export type DragSource = "canvas" | "header" | "resize" | "grip" | "action";
 export function canDrag(mode: string, source: DragSource, card?: Card) {
+  if (card?.locked) return false;
   return (
     mode === "Editing" ||
     (mode === "Interactive" &&
