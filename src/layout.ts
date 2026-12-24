@@ -25,7 +25,9 @@ export const kinds = [
   "hide",
 ] as const;
 export type Kind = (typeof kinds)[number];
+export const frames = ["Standard", "Compact", "Borderless"] as const;
 export type Card = Rect & {
+  frame?: (typeof frames)[number];
   kind?: Kind;
   hidden?: boolean;
   id: string;
@@ -83,6 +85,22 @@ export function createSpace(name: string): Space {
     cards: [note(36, 102, 1)],
   };
 }
+export function duplicateSpace(space: Space, spaces: Space[]): Space {
+  const used = new Set(spaces.map((s) => s.name.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? " copy" : ` copy ${n}`;
+    const name = space.name.slice(0, 32 - suffix.length) + suffix;
+    if (!used.has(name.toLowerCase()))
+      return {
+        ...space,
+        id: crypto.randomUUID(),
+        name,
+        view: { ...space.view },
+        cards: space.cards.map((c) => ({ ...c, id: crypto.randomUUID() })),
+      };
+  }
+}
+
 export function deleteWorkspace(doc: Layout, id: string): Layout {
   if (doc.active !== id || doc.spaces.length <= 1) return doc;
   const index = doc.spaces.findIndex((space) => space.id === id);
@@ -100,6 +118,7 @@ export function decode(raw: string): Layout {
     unique(c.id) &&
     (c.hidden === undefined || typeof c.hidden === "boolean") &&
     (c.kind === undefined || kinds.includes(c.kind)) &&
+    (c.frame === undefined || frames.includes(c.frame)) &&
     typeof c.title === "string" &&
     typeof c.text === "string" &&
     [c.x, c.y, c.w, c.h, c.opacity].every(Number.isFinite) &&
@@ -161,10 +180,16 @@ export function terminalViewport(z: number) {
 }
 
 export type DragSource = "canvas" | "header" | "resize" | "grip" | "action";
-export function canDrag(mode: string, source: DragSource) {
+export function canDrag(mode: string, source: DragSource, card?: Card) {
   return (
     mode === "Editing" ||
-    (mode === "Interactive" && (source === "grip" || source === "action"))
+    (mode === "Interactive" &&
+      (source === "grip" ||
+        source === "action" ||
+        (source === "resize" &&
+          !!card &&
+          !isAction(card.kind) &&
+          (card.frame ?? "Standard") === "Standard")))
   );
 }
 

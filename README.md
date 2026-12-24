@@ -18,22 +18,23 @@ Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click
 
 ## Controls
 
-- To customize global shortcuts, open **Edit → Shortcuts**. Type the combinations for **Interact / Release** and **Hide / Show** (for example, `Ctrl+Alt+K` and `Ctrl+Alt+H`) and select **Save**. To restore the defaults, choose the first preset and save. The three original presets also remain available from the tray.
+- To customize global shortcuts, open **Edit → Settings → Global shortcuts**. Type the combinations for **Interact / Release** and **Hide / Show** (for example, `Ctrl+Alt+K` and `Ctrl+Alt+H`) and select **Save**. To restore the defaults, choose the first preset and save. The three original presets also remain available from the tray.
 - By default, press **Ctrl+Shift+F9** to interact. Click a note to type. Press **Esc** to release focus or **Ctrl+Shift+F10** to hide/show. Passive mode lets clicks through except on dedicated action buttons.
-- Choose **Edit** to arrange your workspace. Drag a note by its dotted grip to bring it forward, pull the lower-right handle to resize, or choose **Back** to send it behind other notes. Change the title, opacity or theme. **×** removes a note after confirmation.
-- Drag the grid to pan and scroll on it to zoom around the pointer. **Fit** brings all notes into view. The camera and relative widget positions survive restarting Lazy Desktop or resizing the overlay. Use the workspace selector to switch layouts and **New workspace** to create one. **Done** returns to typing.
-- In **Edit**, select a workspace and choose **Delete workspace**. Confirm to remove all its widgets and stop its running terminals. This cannot be undone. You must keep at least one workspace.
+- Use **Widgets** to show or hide individual widgets. Drag a widget by its dotted grip, or double-click its title to maximize and restore it without changing its saved position. Standard widgets have a lower-right resize grip in Interactive mode. Compact widgets use a shorter header without the resize grip. Borderless widgets show only the content.
+- Choose **Edit** to reveal all widgets, including hidden and borderless ones. Drag the header to move, use the lower-right grip to resize any frame, and select **Back** to send a widget behind the others. Change titles, frame style, visibility and opacity here. **×** removes a widget after confirmation. Choose **Settings** for the workspace theme and global shortcuts.
+- Drag the grid to pan and scroll on it to zoom around the pointer. **Fit** brings all notes into view. The camera and relative widget positions survive restarting Lazy Desktop or resizing the overlay. Open the workspace menu to switch, create, rename or duplicate a layout. Duplicates start with independent widgets, not copies of running processes. **Done** returns to typing.
+- Open the workspace menu and choose **Delete workspace**. Confirm to remove all its widgets and stop its running terminals. This cannot be undone. You must keep at least one workspace.
 - Use the tray to quit. Notes, layout, camera and style are saved locally as a versioned document in `workspaces.sqlite3` in the application data directory. Text is not encrypted. Avoid storing secrets. Switching or hiding workspaces does not discard the mounted widgets.
 
 Drag the **⠿ LD** handle to move the toolbar in interactive or edit mode. Double-click it to return to the top center. The position is saved locally across restarts.
 
 ## Widgets
 
-In **Edit**, choose **+ Add widget** and select a widget or action button. Select **Done** to interact. Existing plain notes stay editable as before.
+In **Edit**, choose **Add widget** and select a widget or action button. Select **Done** to interact. Existing plain notes stay editable as before.
 
 - **Terminal:** Select **Start shell** to open a local PowerShell session on Windows. It starts in your home folder without loading your PowerShell profile. You can run `hermes` there if it is on your PATH. Escape goes to the focused terminal; use the global shortcut or **Release** to return to the other app. Hiding the overlay or changing workspaces leaves the shell running. `exit`, **Stop** followed by confirmation, removing the terminal or quitting the app ends the session. On restart the layout returns, not the running process. Terminal output isn't stored in the layout database. Shells and commands can still keep their own history. Run only commands you trust.
 - **Interact / Release button** and **Hide button**: Drag the button face in Edit mode and resize from the bottom right. Select Done to use it. On Windows these buttons remain clickable when the rest of the overlay passes clicks through. Interact switches to Release when active. Hide hides everything, including the buttons; restore from the tray or with the visibility shortcut.
-- **Markdown:** Select **Open file** to import a UTF-8 `.md`, `.markdown` or `.txt` file. Confirm before replacing existing text. Changes autosave to the workspace, not to the original file.
+- **Markdown:** In Interactive mode, select **Edit** inside the widget to change its source, then **Preview** to render it. Select **Open file** to import a UTF-8 `.md`, `.markdown` or `.txt` file. Confirm before replacing existing text. Changes autosave to the workspace, not to the original file.
 - **Web (Windows):** Open an HTTPS site by domain name. Use ← for Back and ↺ to reload. Release with the toolbar or global shortcut when a page has focus. The last URL, including its query and fragment, is saved in plain text; avoid sensitive links. Web widgets share a separate WebView2 profile without the app’s command bridge. Popups and downloads are disabled. Pages may keep playing while hidden, and widget opacity does not apply to page content.
 - **Clock:** Local time and date, updated by the minute.
 

@@ -6,8 +6,6 @@ import {
   type DragSource,
   cardVisible,
   createSpace,
-  deleteWorkspace,
-  toolbarPosition,
   type Point,
   minimum,
   isAction,
@@ -15,7 +13,6 @@ import {
   decode,
   fit,
   note,
-  themes,
   zoom,
   type Layout,
   type Space,
@@ -25,7 +22,10 @@ import {
 } from "./layout";
 import "./App.css";
 import { lazy, Suspense } from "react";
-import { ShortcutSettings } from "./ShortcutSettings";
+import { Toolbar } from "./Toolbar";
+import type { Panel } from "./Commands";
+import { Visibility, WidgetFrame } from "./WidgetFrame";
+import { Icon } from "./Icon";
 import { Web } from "./Web";
 import { Clock, MarkdownNote } from "./Notes";
 const Shell = lazy(() => import("./Shell"));
@@ -103,26 +103,6 @@ export default function App() {
   );
 }
 
-function Visibility({ card, toggle }: { card: Card; toggle: () => void }) {
-  const label = card.hidden ? "Show widget" : "Hide widget";
-  return (
-    <button
-      className="visibility"
-      aria-label={label}
-      title={label}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={toggle}
-    >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-        stroke="currentColor" strokeWidth="2" aria-hidden="true">
-        <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
-        <circle cx="12" cy="12" r="3" />
-        {card.hidden && <path d="M2 2L22 22" />}
-      </svg>
-    </button>
-  );
-}
-
 type Gesture = {
   pointer: number;
   x: number;
@@ -144,7 +124,6 @@ function Workspace({
   focused: boolean;
 }) {
   const nav = useRef<HTMLElement>(null);
-  const grip = useRef<(Point & { id: number }) | null>(null);
   const positionKey = "lazy.toolbar.position";
   const [position, place] = useState<Point | null>(() => {
     try {
@@ -164,30 +143,10 @@ function Workspace({
       /* Keep the in-memory position. */
     }
   }
-  function moveBar(e: React.PointerEvent) {
-    const g = grip.current,
-      bar = nav.current;
-    if (!g || g.id !== e.pointerId || !bar) return;
-    const point = toolbarPosition(
-      { x: e.clientX - g.x, y: e.clientY - g.y },
-      bar.offsetWidth,
-      bar.offsetHeight,
-      innerWidth,
-      innerHeight,
-    );
-    if (e.type === "pointerup") {
-      grip.current = null;
-      remember(point);
-    } else place(point);
-  }
-  useLayoutEffect(() => {
-    grip.current = null;
-  }, [mode]);
   const [doc, setDoc] = useState(initial);
   const [status, setStatus] = useState("");
-  const [name, setName] = useState<string | null>(null);
-  const [showShortcuts, setShowShortcuts] = useState(false);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [panel, open] = useState<Panel | null>(null);
+  const [maximized, maximize] = useState<string | null>(null);
   const [remove, confirmRemove] = useState("");
   const [revision, refresh] = useState(0);
   const [fitRequest, requestFit] = useState(0);
@@ -204,18 +163,16 @@ function Workspace({
     }));
   const update = (id: string, delta: Partial<Card>) =>
     change({ cards: cards.map((c) => (c.id === id ? { ...c, ...delta } : c)) });
-  const visible = (s: Space, c: Card) => s === space && cardVisible(c, mode);
-  const interactive = (s: Space, c: Card) => visible(s, c) && mode === "Interactive";
-  const visibility = (c: Card) => editing && (
-    <Visibility card={c} toggle={() => update(c.id, { hidden: !c.hidden })} />
-  );
-  const handle = (c: Card) => (
-    <i
-      className="widget-grip"
-      title="Drag to move"
-      onPointerDown={(e) => begin(e, "grip", c)}
-    />
-  );
+  const full = mode === "Interactive" ? maximized : null;
+  const visible = (s: Space, c: Card) =>
+    s === space && cardVisible(c, mode) && (!full || full === c.id);
+  const interactive = (s: Space, c: Card) =>
+    visible(s, c) && mode === "Interactive";
+  const toggle = (id: string) => {
+    maximize(null);
+    const card = cards.find((c) => c.id === id);
+    if (card) update(id, { hidden: !card.hidden });
+  };
   const frame = () => fit(cards, innerWidth, innerHeight);
   const fitAll = () => change({ view: frame() });
   const adjust = (factor: number, x = innerWidth / 2, y = innerHeight / 2) =>
@@ -243,12 +200,11 @@ function Workspace({
     const timeout = setTimeout(persist, 100);
     return () => clearTimeout(timeout);
   }, [doc, initial]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     drag.current = null;
     confirmRemove("");
-    setName(null);
-    setDeleting(null);
-    setShowShortcuts(false);
+    open(null);
+    maximize(null);
   }, [mode, doc.active]);
   useEffect(() => {
     const resized = () => refresh((n) => n + 1);
@@ -263,26 +219,16 @@ function Workspace({
     if (fitRequest && innerWidth > 0 && innerHeight > 0) fitAll();
   }, [fitRequest]);
   useLayoutEffect(() => {
-    const bar = nav.current;
-    if (bar) {
-      const { x, y } = toolbarPosition(
-        position,
-        bar.offsetWidth,
-        bar.offsetHeight,
-        innerWidth,
-        innerHeight,
-      );
-      bar.style.left = `${x}px`;
-      bar.style.top = `${y}px`;
-    }
     if (mode === "Passive") {
-      const bounds = cards.filter((c) => cardVisible(c, mode)).map((c) => ({
-        kind: c.kind,
-        x: view.x + c.x * view.z,
-        y: view.y + c.y * view.z,
-        w: c.w * view.z,
-        h: c.h * view.z,
-      }));
+      const bounds = cards
+        .filter((c) => cardVisible(c, mode))
+        .map((c) => ({
+          kind: c.kind,
+          x: view.x + c.x * view.z,
+          y: view.y + c.y * view.z,
+          w: c.w * view.z,
+          h: c.h * view.z,
+        }));
       void invoke("passive_buttons", {
         buttons: targets(bounds, innerWidth, innerHeight),
       }).catch(console.error);
@@ -292,7 +238,9 @@ function Workspace({
       return;
     }
     const rects = Array.from(
-      document.querySelectorAll("nav, section:not([hidden]) article:not([hidden]), aside"),
+      document.querySelectorAll(
+        "nav, section:not([hidden]) article:not([hidden]), aside",
+      ),
     ).map((el) => {
       const { x, y, width, height } = el.getBoundingClientRect();
       return [x, y, width, height];
@@ -301,19 +249,27 @@ function Workspace({
   }, [
     mode,
     position,
+    panel,
+    full,
+    space.name,
     doc.active,
     revision,
     keys,
     status.startsWith("Save failed"),
     view,
-    cards.map((c) => [c.kind, c.hidden, c.x, c.y, c.w, c.h].join(",")).join(";"),
+    cards
+      .map((c) => [c.kind, c.hidden, c.x, c.y, c.w, c.h].join(","))
+      .join(";"),
   ]);
   function begin(e: React.PointerEvent, source: DragSource, card?: Card) {
-    if (!canDrag(mode, source) || e.button !== 0 || !e.isPrimary) return;
+    if (full || !canDrag(mode, source, card) || e.button !== 0 || !e.isPrimary)
+      return;
     e.stopPropagation();
     e.preventDefault();
     const pendingClick = source === "action" && !editing;
-    const target = pendingClick ? e.currentTarget : e.currentTarget.closest("main")!;
+    const target = pendingClick
+      ? e.currentTarget
+      : e.currentTarget.closest("main")!;
     target.setPointerCapture(e.pointerId);
     drag.current = {
       pointer: e.pointerId,
@@ -324,11 +280,18 @@ function Workspace({
       pendingClick,
       view,
     };
-    if (card && !pendingClick) change({ cards: [...cards.filter((c) => c !== card), card] });
+    if (card && !pendingClick)
+      change({ cards: [...cards.filter((c) => c !== card), card] });
   }
   function move(e: React.PointerEvent) {
     const g = drag.current;
-    if (!g || g.pointer !== e.pointerId || !canDrag(mode, g.source)) return;
+    if (
+      !g ||
+      g.pointer !== e.pointerId ||
+      full ||
+      !canDrag(mode, g.source, g.card)
+    )
+      return;
     const dx = e.clientX - g.x,
       dy = e.clientY - g.y,
       c = g.card;
@@ -417,22 +380,35 @@ function Workspace({
           hidden={s !== space}
           key={s.id}
           style={{
-            transform: `translate(${s.view.x}px,${s.view.y}px) scale(${s.view.z})`,
+            transform:
+              full && s === space
+                ? "none"
+                : `translate(${s.view.x}px,${s.view.y}px) scale(${s.view.z})`,
           }}
         >
           {s.cards.map((c, index) => (
             <article
-              hidden={!cardVisible(c, mode)}
+              hidden={!visible(s, c)}
+              data-frame={
+                isAction(c.kind) ? undefined : (c.frame ?? "Standard")
+              }
+              data-muted={editing && c.hidden}
+              className={full === c.id ? "full" : undefined}
+              aria-label={c.title || "Untitled"}
               data-kind={c.kind ?? "note"}
               key={c.id}
-              style={{
-                left: c.x,
-                top: c.y,
-                width: c.w,
-                height: c.h,
-                zIndex: index,
-                opacity: c.opacity / 100,
-              }}
+              style={
+                full === c.id
+                  ? { opacity: c.opacity / 100 }
+                  : {
+                      left: c.x,
+                      top: c.y,
+                      width: c.w,
+                      height: c.h,
+                      zIndex: index,
+                      opacity: c.opacity / 100,
+                    }
+              }
             >
               {isAction(c.kind) ? (
                 <>
@@ -454,7 +430,9 @@ function Workspace({
                           ? "Release"
                           : "Interact"}
                   </button>
-                  {visibility(c)}
+                  {editing && (
+                    <Visibility card={c} toggle={() => toggle(c.id)} />
+                  )}
                   {editing && (
                     <>
                       <button
@@ -471,66 +449,50 @@ function Workspace({
                             : confirmRemove(c.id)
                         }
                       >
-                        {remove === c.id ? "✓" : "×"}
+                        <Icon name={remove === c.id ? "check" : "close"} />
                       </button>
                       <button
                         className="resize"
                         aria-label="Resize"
                         onPointerDown={(e) => begin(e, "resize", c)}
                       >
-                        ◢
+                        <Icon name="resize" />
                       </button>
                     </>
                   )}
                 </>
               ) : (
-                <>
-                  <header onPointerDown={(e) => begin(e, "header", c)}>
-                    {mode === "Interactive" ? handle(c) : <i />}
-                    {editing ? (
-                      <input
-                        aria-label="Widget title"
-                        maxLength={48}
-                        value={c.title}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onChange={(e) =>
-                          update(c.id, { title: e.target.value })
-                        }
-                      />
-                    ) : (
-                      <strong>{c.title || "Untitled"}</strong>
-                    )}
-                    {visibility(c)}
-                    {editing && (
-                      <button
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() =>
-                          remove === c.id
-                            ? change({ cards: cards.filter((a) => a !== c) })
-                            : confirmRemove(c.id)
-                        }
-                      >
-                        {remove === c.id
-                          ? c.kind === "terminal"
-                            ? "End & remove"
-                            : "Confirm remove"
-                          : "×"}
-                      </button>
-                    )}
-                  </header>
+                <WidgetFrame
+                  card={c}
+                  mode={mode}
+                  full={full === c.id}
+                  removing={remove === c.id}
+                  begin={begin}
+                  toggle={() => toggle(c.id)}
+                  update={(delta) => update(c.id, delta)}
+                  maximize={() => maximize(full ? null : c.id)}
+                  remove={() =>
+                    remove === c.id
+                      ? change({ cards: cards.filter((a) => a !== c) })
+                      : confirmRemove(c.id)
+                  }
+                  back={() =>
+                    change({ cards: [c, ...cards.filter((a) => a !== c)] })
+                  }
+                >
                   {c.kind === "clock" ? (
                     <Clock visible={visible(s, c)} />
                   ) : c.kind === "terminal" ? (
                     <Suspense fallback={<small>Loading terminal…</small>}>
                       <Shell
-                        zoom={s.view.z}
+                        zoom={full === c.id ? 1 : s.view.z}
                         interactive={interactive(s, c)}
                       />
                     </Suspense>
                   ) : c.kind === "web" ? (
                     <Web
                       id={c.id}
-                      zoom={s.view.z}
+                      zoom={full === c.id ? 1 : s.view.z}
                       visible={visible(s, c)}
                       address={c.text}
                       interactive={interactive(s, c)}
@@ -565,228 +527,38 @@ function Workspace({
                       onChange={(e) => update(c.id, { text: e.target.value })}
                     />
                   )}
-                  {editing && (
-                    <footer>
-                      <button
-                        title="Send to back"
-                        onClick={() =>
-                          change({
-                            cards: [c, ...cards.filter((a) => a !== c)],
-                          })
-                        }
-                      >
-                        Back
-                      </button>
-                      <input
-                        aria-label="Opacity"
-                        type="range"
-                        min="25"
-                        max="100"
-                        value={c.opacity}
-                        onChange={(e) =>
-                          update(c.id, { opacity: Number(e.target.value) })
-                        }
-                      />
-                      {c.opacity}%
-                      <button
-                        className="resize"
-                        aria-label="Resize"
-                        onPointerDown={(e) => begin(e, "resize", c)}
-                      >
-                        ◢
-                      </button>
-                    </footer>
-                  )}
-                </>
+                </WidgetFrame>
               )}
             </article>
           ))}
         </section>
       ))}
       {active && (
-        <nav ref={nav}>
-          <button
-            className="bar-grip"
-            aria-label="Move toolbar"
-            title={`Drag to move · Double-click to reset · ${keys}`}
-            onPointerDown={(e) => {
-              if (e.button !== 0 || !e.isPrimary || !nav.current) return;
-              const rect = nav.current.getBoundingClientRect();
-              grip.current = {
-                id: e.pointerId,
-                x: e.clientX - rect.left,
-                y: e.clientY - rect.top,
-              };
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }}
-            onPointerMove={moveBar}
-            onPointerUp={moveBar}
-            onLostPointerCapture={() => {
-              grip.current = null;
-            }}
-            onDoubleClick={() => remember(null)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") remember(null);
-            }}
-          >
-            ⠿ LD
-          </button>
-          <select
-            aria-label="Workspace"
-            value={space.id}
-            onChange={(e) => setDoc({ ...doc, active: e.target.value })}
-          >
-            {doc.spaces.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          {editing && (
-            <>
-              <button
-                onClick={() => {
-                  setDeleting(null);
-                  setShowShortcuts(false);
-                  setName("");
-                }}
-              >
-                New workspace
-              </button>
-              <button
-                disabled={doc.spaces.length < 2}
-                title={
-                  doc.spaces.length < 2
-                    ? "Keep at least one workspace"
-                    : "Delete current workspace"
-                }
-                onClick={() => {
-                  setName(null);
-                  setShowShortcuts(false);
-                  setDeleting(space.id);
-                }}
-              >
-                Delete workspace
-              </button>
-              <select
-                value=""
-                aria-label="Add widget"
-                onChange={(e) => add(e.target.value as Kind)}
-              >
-                <option value="" disabled>
-                  + Add widget
-                </option>
-                <option value="note">Note</option>
-                <option value="markdown">Markdown</option>
-                <option value="terminal">Terminal</option>
-                <option value="web">Web</option>
-                <option value="clock">Clock</option>
-                <option value="interaction">Interact / Release button</option>
-                <option value="hide">Hide button</option>
-              </select>
-              <select
-                aria-label="Theme"
-                value={space.theme}
-                onChange={(e) =>
-                  change({ theme: e.target.value as Space["theme"] })
-                }
-              >
-                {themes.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-              <button
-                title={keys}
-                onClick={() => {
-                  setDeleting(null);
-                  setName(null);
-                  setShowShortcuts(!showShortcuts);
-                }}
-              >
-                Shortcuts
-              </button>
-              <button aria-label="Zoom out" onClick={() => adjust(0.8)}>
-                −
-              </button>
-              <button title="Reset zoom" onClick={() => adjust(1 / view.z)}>
-                {Math.round(view.z * 100)}%
-              </button>
-              <button aria-label="Zoom in" onClick={() => adjust(1.25)}>
-                +
-              </button>
-            </>
-          )}
-          <button onClick={fitAll}>Fit</button>
-          <button className="primary" onClick={() => invoke("edit")}>
-            {editing ? "Done" : "Edit"}
-          </button>
-          <button onClick={() => invoke("toggle_visibility")}>Hide</button>
-          <button title={keys} onClick={release}>
-            Release
-          </button>
-          {editing && !problem && <small>{status}</small>}
-        </nav>
-      )}
-      {editing && showShortcuts && (
-        <ShortcutSettings key={keys} close={() => setShowShortcuts(false)} />
-      )}
-      {editing && deleting === space.id && (
-        <form
-          className="delete-workspace"
-          aria-label="Delete workspace"
-          onSubmit={(e) => e.preventDefault()}
-        >
-          <span>
-            Delete <b>{space.name}</b> and all its widgets? Running terminals in
-            this workspace will stop. This cannot be undone.
-          </span>
-          <button type="button" autoFocus onClick={() => setDeleting(null)}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="danger"
-            onClick={() => {
-              setDoc((current) => deleteWorkspace(current, deleting));
-              setDeleting(null);
-            }}
-          >
-            Confirm delete
-          </button>
-        </form>
-      )}
-      {editing && name !== null && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const s = createSpace(name.trim());
-            setDoc({ ...doc, active: s.id, spaces: [...doc.spaces, s] });
-            setName(null);
+        <Toolbar
+          key={mode}
+          nav={nav}
+          panel={panel}
+          open={open}
+          position={position}
+          place={place}
+          remember={remember}
+          refresh={() => refresh((n) => n + 1)}
+          doc={doc}
+          space={space}
+          editing={editing}
+          keys={keys}
+          status={status}
+          adjust={adjust}
+          fitAll={fitAll}
+          change={change}
+          add={add}
+          toggle={toggle}
+          commit={(next) => {
+            maximize(null);
+            setDoc(next);
+            open(null);
           }}
-        >
-          <input
-            autoFocus
-            aria-label="Workspace name"
-            placeholder="Workspace name"
-            maxLength={32}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button
-            className="primary"
-            disabled={
-              !name.trim() ||
-              doc.spaces.some(
-                (s) => s.name.toLowerCase() === name.trim().toLowerCase(),
-              )
-            }
-          >
-            Create
-          </button>
-          <button type="button" onClick={() => setName(null)}>
-            Cancel
-          </button>
-        </form>
+        />
       )}
       {problem && (
         <aside>

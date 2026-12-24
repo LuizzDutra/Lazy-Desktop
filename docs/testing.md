@@ -24,6 +24,16 @@ The highlighted borders indicate keyboard focus, not just permission to interact
 
 Choose **Edit** to move a note without editing text. **Done** returns to interactive mode. Launching a second copy should recover the existing panel on the primary monitor in passive mode, without clearing the note or resetting the saved camera and widget positions.
 
+## Toolbar and widget frames
+
+Use an isolated Windows build with a distinct Tauri identifier and target directory. Check the identifier in the binary before starting it. If your usual app owns the shortcuts, use the test instance’s tray menu.
+
+1. In Edit, open **Add widget**. Use the arrow keys and Enter to add Markdown. Press **Done**. Choose **Edit** inside the widget, type a heading, then choose **Preview**. Verify the heading after a restart.
+2. Check that the move grip appears only in Interactive mode, centered on the same row as the icon, title and controls. Drag the header in Edit and confirm that Passive passes clicks through. At 80% zoom, resize a Standard widget in Interactive mode. The corner should follow the pointer. Switch to Compact and verify that the header is shorter and the resize grip disappears. Switch to Borderless and verify that the header disappears too. Edit must expose a working resize handle for every style.
+3. Add Hide and Interact / Release. Neither should have a title bar, frame selector or footer. Resize in Edit, drag by the whole face in Interactive, then click without dragging. Verify the exposed parts respond in Passive while covered parts do not.
+4. Start a terminal, maximize it, restore it, and hide and reveal it through **Widgets**. Verify the shell and the original position survive. Duplicate the workspace and verify the new terminal is idle.
+5. Move the toolbar over a loaded Web page. Check menu clicks, Escape, global shortcut settings and focus return. A menu must close before Escape releases the overlay. Repeat on a narrow screen.
+
 ## Earlier Windows playtests
 
 The original Windows spike passed two mode tests. Over a controlled desktop window, a click reached the window underneath, both Escape and the toggle restored foreground focus, and hide/show returned to click-through. Two observed hotkey-to-foreground checks took 30 and 24 ms including polling, not a render benchmark. The controlled window needed an actual foreground click for a reliable focus test.
