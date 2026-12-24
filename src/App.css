@@ -144,6 +144,24 @@ nav {
   padding: 5px;
   z-index: 5;
 }
+.toolbar-row {
+  display: contents;
+}
+.editing nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.editing .toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.editing .toolbar-row + .toolbar-row {
+  border-top: 1px solid var(--line);
+  padding-top: 3px;
+}
 .focused nav {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
@@ -422,6 +440,9 @@ article:has(> .resize) .shell-viewport {
 .widget-row button.tool {
   width: auto;
   flex: none;
+}
+.widget-row .lock[aria-pressed="false"] > svg:first-child {
+  color: var(--dim);
 }
 .widget-row b {
   color: var(--accent);

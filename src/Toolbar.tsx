@@ -155,97 +155,99 @@ export function Toolbar({
   return (
     <>
       <nav aria-label="Workspace controls" ref={nav}>
-        <button
-          className="grip logo"
-          aria-label="Move toolbar"
-          title={`Drag to move · Double-click to reset · ${keys} · ${status}`}
-          onPointerDown={(e) => {
-            if (e.button !== 0 || !e.isPrimary) return;
-            const rect = nav.current!.getBoundingClientRect();
-            grip.current = {
-              id: e.pointerId,
-              x: e.clientX - rect.x,
-              y: e.clientY - rect.y,
-            };
-            e.currentTarget.setPointerCapture(e.pointerId);
-          }}
-          onPointerMove={moveBar}
-          onPointerUp={moveBar}
-          onLostPointerCapture={() => (grip.current = null)}
-          onDoubleClick={() => remember(null)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") remember(null);
-          }}
-        >
-          <Icon name="grip" />
-          LD
-        </button>
-        {menu("spaces", "stack", space.name)}
-        <i />
-        {editing ? (
-          <>
-            {menu("add", "plus", "Add widget")}
-            {menu("widgets", "grid", "Widgets")}
-            <button
-              title="Undo layout (Ctrl+Z)"
-              aria-label="Undo layout"
-              disabled={!undo}
-              onClick={undo}
-            >
-              ↶
-            </button>
-            <button
-              title="Redo layout (Ctrl+Y)"
-              aria-label="Redo layout"
-              disabled={!redo}
-              onClick={redo}
-            >
-              ↷
-            </button>
-            <div className="zoom">
-              <button aria-label="Zoom out" onClick={() => adjust(0.8)}>
-                <Icon name="minus" />
+        <div className="toolbar-row">
+          <button
+            className="grip logo"
+            aria-label="Move toolbar"
+            title={`Drag to move · Double-click to reset · ${keys} · ${status}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || !e.isPrimary) return;
+              const rect = nav.current!.getBoundingClientRect();
+              grip.current = {
+                id: e.pointerId,
+                x: e.clientX - rect.x,
+                y: e.clientY - rect.y,
+              };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={moveBar}
+            onPointerUp={moveBar}
+            onLostPointerCapture={() => (grip.current = null)}
+            onDoubleClick={() => remember(null)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") remember(null);
+            }}
+          >
+            <Icon name="grip" />
+            LD
+          </button>
+          {menu("spaces", "stack", space.name)}
+          <i />
+          {editing && menu("add", "plus", "Add widget")}
+          {menu("widgets", "grid", "Widgets")}
+          {editing && menu("settings", "settings", "Settings")}
+        </div>
+        <div className="toolbar-row">
+          {editing && (
+            <>
+              <button
+                title="Undo layout (Ctrl+Z)"
+                aria-label="Undo layout"
+                disabled={!undo}
+                onClick={undo}
+              >
+                ↶
               </button>
               <button
-                title="Reset zoom"
-                onClick={() => adjust(1 / space.view.z)}
+                title="Redo layout (Ctrl+Y)"
+                aria-label="Redo layout"
+                disabled={!redo}
+                onClick={redo}
               >
-                {Math.round(space.view.z * 100)}%
+                ↷
               </button>
-              <button aria-label="Zoom in" onClick={() => adjust(1.25)}>
-                <Icon name="plus" />
+              <div className="zoom">
+                <button aria-label="Zoom out" onClick={() => adjust(0.8)}>
+                  <Icon name="minus" />
+                </button>
+                <button
+                  title="Reset zoom"
+                  onClick={() => adjust(1 / space.view.z)}
+                >
+                  {Math.round(space.view.z * 100)}%
+                </button>
+                <button aria-label="Zoom in" onClick={() => adjust(1.25)}>
+                  <Icon name="plus" />
+                </button>
+              </div>
+              <button title="Fit" aria-label="Fit" onClick={fitAll}>
+                <Icon name="max" />
               </button>
-            </div>
-            <button title="Fit" aria-label="Fit" onClick={fitAll}>
-              <Icon name="max" />
-            </button>
-            {menu("settings", "settings", "Settings")}
-          </>
-        ) : (
-          menu("widgets", "grid", "Widgets")
-        )}
-        <button className="primary" onClick={() => invoke("edit")}>
-          <Icon name={editing ? "check" : "edit"} />
-          {editing ? "Done" : "Edit"}
-        </button>
-        {!editing && (
-          <button
-            aria-label="Hide"
-            title="Hide"
-            onClick={() => invoke("toggle_visibility")}
-          >
-            <Icon name="off" />
-            <span className="label">Hide</span>
+            </>
+          )}
+          <button className="primary" onClick={() => invoke("edit")}>
+            <Icon name={editing ? "check" : "edit"} />
+            {editing ? "Done" : "Edit"}
           </button>
-        )}
-        <button
-          title={keys}
-          aria-label="Release"
-          onClick={() => invoke("passive")}
-        >
-          <Icon name="release" />
-          <span className="label">Release</span>
-        </button>
+          {!editing && (
+            <button
+              aria-label="Hide"
+              title="Hide"
+              onClick={() => invoke("toggle_visibility")}
+            >
+              <Icon name="off" />
+              <span className="label">Hide</span>
+            </button>
+          )}
+          <button
+            title={keys}
+            aria-label="Release"
+            onClick={() => invoke("passive")}
+          >
+            <Icon name="release" />
+            <span className="label">Release</span>
+          </button>
+        </div>
       </nav>
       {panel && (
         <aside

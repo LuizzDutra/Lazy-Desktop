@@ -4,6 +4,7 @@ import type { SessionState } from "./Shell";
 import {
   isAction,
   visibility,
+  withoutCard,
   type Kind,
   type Space,
   type Selection,
@@ -33,6 +34,8 @@ export function Widgets({
   catalog,
 }: WidgetProps & { catalog: Record<Kind, [string, string]> }) {
   const { cards } = space;
+  const [removing, setRemoving] = useState<string>();
+  const selected = cards.find((c) => c.id === removing);
   const [draft, setDraft] = useState<{
     key: Collection;
     index: number;
@@ -44,6 +47,31 @@ export function Widgets({
     const next = visibility(cards, ids, action);
     if (next.some((c, i) => c !== cards[i])) change({ cards: next });
   };
+  if (editing && selected)
+    return (
+      <>
+        <h3>Remove widget</h3>
+        <p>
+          Remove <b>{selected.title || "Untitled"}</b>?{" "}
+          {live.has(selected.id) &&
+            "This will end the terminal session and discard its scrollback."}
+        </p>
+        <button autoFocus onClick={() => setRemoving(undefined)}>
+          <Icon name="back" />
+          Cancel
+        </button>
+        <button
+          className="danger"
+          onClick={() => {
+            change(withoutCard(space, selected.id));
+            setRemoving(undefined);
+          }}
+        >
+          <Icon name="close" />
+          Confirm remove
+        </button>
+      </>
+    );
   if (draft) {
     const { key, index, item } = draft;
     const items = space[key] ?? [];
@@ -212,10 +240,26 @@ export function Widgets({
                       · {live.get(c.id) === "running" ? "Live" : "Starting…"}
                     </b>
                   )}
-                  {c.locked ? " · Locked" : ""}
                 </small>
               </span>
             </label>
+            <button
+              className="tool lock"
+              title={
+                c.locked ? "Unlock position and size" : "Lock position and size"
+              }
+              aria-label={`${c.locked ? "Unlock" : "Lock"} ${title}`}
+              aria-pressed={!!c.locked}
+              onClick={() =>
+                change({
+                  cards: cards.map((card) =>
+                    card === c ? { ...c, locked: !c.locked } : card,
+                  ),
+                })
+              }
+            >
+              <Icon name={c.locked ? "lock" : "unlock"} />
+            </button>
             {editing ? (
               <>
                 <button
@@ -241,17 +285,12 @@ export function Widgets({
                   <Icon name="copy" />
                 </button>
                 <button
-                  className="tool"
-                  aria-label={`${c.locked ? "Unlock" : "Lock"} ${title}`}
-                  onClick={() =>
-                    change({
-                      cards: cards.map((card) =>
-                        card === c ? { ...c, locked: !c.locked } : card,
-                      ),
-                    })
-                  }
+                  className="tool danger"
+                  aria-label={`Remove ${title}`}
+                  title="Remove widget"
+                  onClick={() => setRemoving(c.id)}
                 >
-                  {c.locked ? "Unlock" : "Lock"}
+                  <Icon name="close" />
                 </button>
               </>
             ) : (
