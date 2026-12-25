@@ -101,6 +101,11 @@ pub fn place(w: &WebviewWindow, primary: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+pub fn x11_requested() -> bool {
+    std::env::var_os("LAZY_X11_INPUT").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
 #[tauri::command]
 pub fn selective_input() -> bool {
     #[cfg(target_os = "linux")]

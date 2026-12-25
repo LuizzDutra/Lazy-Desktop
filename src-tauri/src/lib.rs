@@ -133,6 +133,24 @@ fn current_mode(state: tauri::State<'_, Mutex<Mode>>) -> String {
     format!("{:?}", *state.lock().unwrap())
 }
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "linux")]
+    let context = {
+        let mut context = context;
+        // GTK needs an RGBA visual at creation time. The canvas stays opaque
+        // until the live GDK display confirms compositing and input support.
+        if surface::x11_requested()
+            && let Some(main) = context
+                .config_mut()
+                .app
+                .windows
+                .iter_mut()
+                .find(|w| w.label == "main")
+        {
+            main.transparent = true;
+        }
+        context
+    };
     let builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
             dispatch(app, Action::Present)
@@ -191,7 +209,7 @@ pub fn run() {
             controls::shortcut_keys,
             controls::set_shortcuts
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Could not start overlay")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {

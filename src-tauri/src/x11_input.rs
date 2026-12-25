@@ -4,10 +4,14 @@ use gtk::cairo::{RectangleInt, Region};
 use gtk::prelude::*;
 
 pub fn enabled() -> bool {
-    std::env::var_os("LAZY_X11_INPUT").as_deref() == Some(std::ffi::OsStr::new("1"))
+    super::x11_requested()
         && gtk::is_initialized_main_thread()
         && gtk::gdk::Display::default().is_some_and(|display| {
-            display.type_().name() == "GdkX11Display" && display.supports_input_shapes()
+            let screen = display.default_screen();
+            display.type_().name() == "GdkX11Display"
+                && display.supports_input_shapes()
+                && screen.is_composited()
+                && screen.rgba_visual().is_some()
         })
 }
 
@@ -52,11 +56,11 @@ pub fn apply(
     rects: Option<&[[f64; 4]]>,
     viewport_width: Option<f64>,
 ) -> Result<(), String> {
-    if !enabled() {
-        return Err("X11 selective input unavailable".into());
-    }
     let top = window.gtk_window().map_err(|e| e.to_string())?;
     let make_region = || -> Result<Option<Region>, String> {
+        if !enabled() {
+            return Err("X11 selective input unavailable".into());
+        }
         let Some(rects) = rects else { return Ok(None) };
         let content = window.default_vbox().map_err(|e| e.to_string())?;
         let (x, y) = content

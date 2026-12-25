@@ -475,7 +475,7 @@ function Workspace({
   const problem = status.startsWith("Save failed");
   return (
     <main
-      data-windowed={import.meta.env.WINDOWED || undefined}
+      data-windowed={(import.meta.env.WINDOWED && !selectiveInput) || undefined}
       data-theme={space.theme}
       className={`${editing ? "editing" : ""} ${active && focused ? "focused" : ""}`}
       onPointerDownCapture={(e) => {
