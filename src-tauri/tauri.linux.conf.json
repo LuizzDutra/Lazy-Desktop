@@ -1,0 +1,17 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Lazy Desktop",
+        "width": 960,
+        "height": 600,
+        "decorations": true,
+        "resizable": true,
+        "transparent": false,
+        "alwaysOnTop": false,
+        "visible": false
+      }
+    ]
+  }
+}

@@ -86,6 +86,7 @@ export default function App() {
     const sync = () => focus(document.hasFocus());
     const escape = (e: KeyboardEvent) => {
       if (
+        !import.meta.env.WINDOWED &&
         e.key === "Escape" &&
         !(e.target instanceof Element && e.target.closest(".xterm"))
       )
@@ -105,7 +106,7 @@ export default function App() {
     return (
       <aside>
         Could not load workspace: {error}{" "}
-        <button onClick={release}>Release</button>
+        <button onClick={release}>{import.meta.env.WINDOWED ? "Minimize" : "Release"}</button>
       </aside>
     );
   return (
@@ -301,6 +302,7 @@ function Workspace({
     if (fitRequest && innerWidth > 0 && innerHeight > 0) fitAll();
   }, [fitRequest]);
   useLayoutEffect(() => {
+    if (import.meta.env.WINDOWED) return;
     if (mode === "Passive") {
       const bounds = cards
         .filter((c) => cardVisible(c, mode))
@@ -462,6 +464,7 @@ function Workspace({
   const problem = status.startsWith("Save failed");
   return (
     <main
+      data-windowed={import.meta.env.WINDOWED || undefined}
       data-theme={space.theme}
       className={`${editing ? "editing" : ""} ${active && focused ? "focused" : ""}`}
       onPointerDownCapture={(e) => {
@@ -550,13 +553,15 @@ function Workspace({
                           : release());
                     }}
                   >
-                    {c.kind === "hide"
-                      ? "Hide"
-                      : editing
-                        ? "Interact / Release"
-                        : active
-                          ? "Release"
-                          : "Interact"}
+                    {import.meta.env.WINDOWED && !editing
+                      ? "Minimize"
+                      : c.kind === "hide"
+                        ? "Hide"
+                        : editing
+                          ? "Interact / Release"
+                          : active
+                            ? "Release"
+                            : "Interact"}
                   </button>
                   {editing && (
                     <Visibility card={c} toggle={() => toggle(c.id)} />

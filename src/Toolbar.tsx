@@ -229,7 +229,7 @@ export function Toolbar({
             <Icon name={editing ? "check" : "edit"} />
             {editing ? "Done" : "Edit"}
           </button>
-          {!editing && (
+          {!editing && !import.meta.env.WINDOWED && (
             <button
               aria-label="Hide"
               title="Hide"
@@ -240,12 +240,12 @@ export function Toolbar({
             </button>
           )}
           <button
-            title={keys}
-            aria-label="Release"
+            title={import.meta.env.WINDOWED ? "Minimize" : keys}
+            aria-label={import.meta.env.WINDOWED ? "Minimize" : "Release"}
             onClick={() => invoke("passive")}
           >
             <Icon name="release" />
-            <span className="label">Release</span>
+            <span className="label">{import.meta.env.WINDOWED ? "Minimize" : "Release"}</span>
           </button>
         </div>
       </nav>

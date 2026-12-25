@@ -26,6 +26,9 @@ main {
   position: fixed;
   inset: 0;
 }
+main[data-windowed] {
+  background: #0a1017;
+}
 main[data-theme="Ember"] {
   --accent: #ffc284;
   --panel: #291f20;

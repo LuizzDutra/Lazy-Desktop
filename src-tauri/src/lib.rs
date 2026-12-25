@@ -31,7 +31,37 @@ use mode::{Action, Mode};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
+const WINDOWED: bool = cfg!(target_os = "linux");
+
+// A minimized window remains reachable even without a tray host or hotkeys.
+fn apply_windowed(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()> {
+    let minimized = w.is_minimized().unwrap_or(false);
+    if action == Action::Release || (action == Action::Visibility && !minimized) {
+        return w.minimize();
+    }
+    let next = mode.windowed_next(action);
+    if *mode == Mode::Hidden {
+        w.show()?;
+    } else if matches!(
+        action,
+        Action::Recover | Action::Present | Action::Toggle | Action::Visibility
+    ) || minimized
+    {
+        // Activation is a request; the compositor can decline it.
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    if action == Action::Recover {
+        w.emit("fit-workspace", ())?;
+    }
+    *mode = next;
+    w.emit("mode", format!("{next:?}"))
+}
+
 fn apply(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()> {
+    if WINDOWED {
+        return apply_windowed(w, mode, action);
+    }
     let next = mode.next(action);
     if next != Mode::Passive {
         buttons::clear();
@@ -78,7 +108,9 @@ fn dispatch(app: &AppHandle, action: Action) {
         let mut mode = state.lock().unwrap();
         if let Err(e) = apply(&w, &mut mode, action) {
             eprintln!("Overlay failed: {e}");
-            handle.exit(1);
+            if !WINDOWED || *mode == Mode::Hidden {
+                handle.exit(1);
+            }
         }
     }) {
         eprintln!("Dispatch failed: {e}");
@@ -101,20 +133,37 @@ fn current_mode(state: tauri::State<'_, Mutex<Mode>>) -> String {
     format!("{:?}", *state.lock().unwrap())
 }
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
             dispatch(app, Action::Present)
-        }))
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        }));
+    let builder = if WINDOWED {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_global_shortcut::Builder::new().build())
+    };
+    builder
         .manage(terminal::Sessions::default())
         .manage(Mutex::new(Mode::Hidden))
         .setup(|app| {
-            controls::install(app)?;
-            dispatch(app.handle(), Action::Visibility);
+            if WINDOWED {
+                let controls = app
+                    .handle()
+                    .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+                    .and_then(|_| controls::install(app));
+                if let Err(error) = controls {
+                    eprintln!("Optional desktop controls unavailable: {error}");
+                }
+                dispatch(app.handle(), Action::Present);
+            } else {
+                controls::install(app)?;
+                dispatch(app.handle(), Action::Visibility);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. })
+            if !WINDOWED
+                && matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. })
                 && let Some(w) = window.get_webview_window("main")
             {
                 let _ = surface::place(&w, false);

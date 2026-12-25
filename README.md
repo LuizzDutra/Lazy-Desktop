@@ -6,6 +6,18 @@ A Windows-first, click-through workspace for notes, Markdown, clocks and local t
 
 ![Lazy Desktop interface: the README rendered in the Quick notes widget, the toolbar, and two terminal widgets over a dark background](assets/screenshot.png)
 
+## Linux preview (ordinary window)
+
+With Node 24, stable Rust and the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/), run `npm ci`, then `npm run tauri build -- --no-bundle`. Start `./src-tauri/target/release/lazy-desktop`. Linux opens a resizable 960 × 600 window, not a click-through overlay. Minimize keeps sessions alive; restore from the taskbar. Closing the window quits. The Windows overlay controls below do not apply to this preview.
+
+If WebKitGTK shows a blank white window, quit the running instance first. This workaround rendered the workspace on Ubuntu 26.04 KDE in VirtualBox with XWayland:
+
+```sh
+GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 ./src-tauri/target/release/lazy-desktop
+```
+
+This requires an X display. The renderer override applies only to this launch.
+
 ## Build on Windows
 
 Use Node.js 24 with npm, Rust stable MSVC, Visual Studio C++ build tools, the Windows SDK and WebView2. Run these commands from the repository root:
