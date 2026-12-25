@@ -17,6 +17,8 @@ cargo test --release --manifest-path src-tauri/Cargo.toml --features tauri/custo
 .\start.cmd
 ```
 
+After editing either SVG in `assets/icons/`, run `npm run icons` to regenerate the desktop and tray icons in `src-tauri/icons/`, then rebuild. Normal builds use the checked-in icons.
+
 Use `npm run tauri dev` for live edits. Quit the release copy first. Right-click the tray icon for **Recover** (fit the workspace on the primary monitor), **Interact**, **Hide/show**, **Edit**, **Shortcut settings** or **Quit**. Choose Ctrl+Shift+F9/F10, Ctrl+Alt+F9/F10 or Ctrl+Shift+F7/F8. The first key toggles interaction, the second toggles visibility. If registration fails at startup, use the tray to choose another pair.
 
 ## Controls

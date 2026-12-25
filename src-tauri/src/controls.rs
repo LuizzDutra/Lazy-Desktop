@@ -702,15 +702,13 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
         config,
     });
 
-    let mut tray = TrayIconBuilder::<Wry>::with_id(TRAY_ID)
+    TrayIconBuilder::<Wry>::with_id(TRAY_ID)
+        .icon(tauri::include_image!("icons/tray.png"))
         .menu(&menu)
         .tooltip("Lazy Desktop")
         .show_menu_on_left_click(true)
-        .on_menu_event(|app, event| handle_menu_event(app, event.id().as_ref()));
-    if let Some(icon) = app.default_window_icon().cloned() {
-        tray = tray.icon(icon);
-    }
-    tray.build(app)?;
+        .on_menu_event(|app, event| handle_menu_event(app, event.id().as_ref()))
+        .build(app)?;
 
     select_choice(app.handle(), selected);
     Ok(())
