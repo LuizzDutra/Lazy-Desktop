@@ -1,6 +1,11 @@
 # Local experiments and playtest notes
 /spikes/
 /UX.local.md
+.specs/**/graph.html
+.specs/**/results.json
+.specs/**/plan.json
+.specs/**/checks.json
+.specs/**/junit.xml
 
 # Logs
 logs

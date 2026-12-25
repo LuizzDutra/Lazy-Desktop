@@ -1,0 +1,12 @@
+{
+  "id": "2026-12-25-v1",
+  "taken": "2026-12-25T16:57:32-03:00",
+  "version": 1,
+  "status": "implemented",
+  "behaviours": 5,
+  "implemented": 5,
+  "scenarios": 7,
+  "note": "As built: hidden browser page expiry and URL restoration",
+  "sha256": "f23ea28c90f82818ad2380233ecefd00577daf1d327a14aecc167a3a50e8bb9c",
+  "source": "D:\\devEnv\\lazy_desktop\\.specs\\browser-idle\\spec.yaml"
+}

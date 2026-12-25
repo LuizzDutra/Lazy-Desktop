@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { webUrl } from "./layout";
+import { browserSession, type Placement } from "./browserSession";
 import "./web.css";
 
-type Placement = [string, number, number, number[][]];
 let queue = Promise.resolve();
 function sync(
   id: string,
@@ -83,14 +83,21 @@ export function Web({
   onChange: (url: string) => void;
 }) {
   const slot = useRef<HTMLDivElement>(null);
-  const last = useRef("");
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
   const [draft, setDraft] = useState(address);
-  const [revision, reload] = useState(0);
   const [invalid, setInvalid] = useState(false);
-  const [src, request] = useState(() => webUrl(address));
+  const [{ src }, request] = useState(() => ({ src: webUrl(address) }));
   const [canBack, setCanBack] = useState(false);
+  const [session] = useState(() =>
+    browserSession(src, (placement) => {
+      if (!placement) {
+        setCanBack(false);
+        setTitle("");
+      }
+      sync(id, placement, setError);
+    }),
+  );
   const dirty = useRef(false);
   const save = useRef(onChange);
   save.current = onChange;
@@ -102,39 +109,28 @@ export function Web({
       win.listen<string>(`page-url-${id}`, ({ payload }) => {
         const url = webUrl(payload);
         if (!url) return;
+        session.confirm(url);
         if (!dirty.current) setDraft(url);
         save.current(url);
       }),
     ];
     return () => {
       subs.forEach((sub) => sub.then((off) => off()));
-      last.current = "";
-      sync(id, null, () => {});
+      session.close();
     };
-  }, [id]);
+  }, [id, session]);
   useLayoutEffect(() => {
     const node = slot.current;
     if (!node || !src) return;
-    const update = () => {
-      const placement: Placement = [
-        src,
-        revision,
-        zoom,
-        visible ? geometry(node) : [],
-      ];
-      const key = JSON.stringify(placement);
-      if (key !== last.current) {
-        last.current = key;
-        sync(id, placement, setError);
-      }
-    };
-    const frame = requestAnimationFrame(update);
+    if (!visible) {
+      session.place(zoom, []);
+      return;
+    }
+    const update = () => session.place(zoom, geometry(node));
+    update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   });
   function open(value: string) {
     const url = webUrl(value);
@@ -143,8 +139,8 @@ export function Web({
     setTitle("");
     setDraft(url);
     dirty.current = false;
-    request(url);
-    reload((n) => n + 1);
+    session.open(url);
+    request({ src: url });
   }
   return (
     <div className="web" inert={!interactive}>

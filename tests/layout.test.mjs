@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as layout from "../src/layout.ts";
 import { snap } from "../src/geometry.ts";
+import { browserSession } from "../src/browserSession.ts";
 import { emptyHistory, record, travel } from "../src/history.ts";
 
 test("presets change only visibility; group toggles leave nonmembers alone", () => {
@@ -353,6 +354,83 @@ test("legacy notes load and new widget types are validated", () => {
   s.cards[0].kind = "unsupported";
   assert.throws(read);
 });
+function browser(url = "https://example.org/") {
+  const sent = [];
+  const page = browserSession(url, (placement) => sent.push(placement));
+  const show = () => page.place(1.25, [[0, 0, 640, 480]]);
+  const hide = () => page.place(1.25, []);
+  return { page, show, hide, sent };
+}
+
+test("browser restores the last confirmed URL and zoom on demand", () => {
+  for (const url of ["https://example.org/skills", "file:///C:/wiki.html"]) {
+    const { page, show, hide, sent } = browser();
+    hide();
+    assert.deepEqual(sent, []);
+    show();
+    page.confirm(url);
+    page.close();
+    hide();
+    assert.equal(sent.at(-1), null);
+    show();
+    assert.deepEqual(sent.at(-1), [url, 0, 1.25, [[0, 0, 640, 480]]]);
+  }
+});
+
+test("visible browser stays loaded without input", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { page, show, sent } = browser();
+  show();
+  page.confirm("https://example.org/skills");
+  t.mock.timers.tick(900_000);
+  show();
+  assert.equal(sent.length, 1);
+});
+
+test("hidden browser retains its live page before the deadline", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { show, hide, sent } = browser();
+  show();
+  hide();
+  t.mock.timers.tick(599_999);
+  assert.deepEqual(sent.at(-1), ["https://example.org/", 0, 1.25, []]);
+});
+
+test("returning cancels expiry and the next absence gets ten minutes", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { show, hide, sent } = browser();
+  show();
+  hide();
+  t.mock.timers.tick(540_000);
+  hide();
+  show();
+  hide();
+  t.mock.timers.tick(599_999);
+  assert.ok(!sent.includes(null));
+  t.mock.timers.tick(1);
+  assert.equal(sent.at(-1), null);
+});
+
+test("only the expired browser closes despite repeated hidden updates", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const wiki = browser();
+  const other = browser("file:///C:/guide.html");
+  wiki.show();
+  other.show();
+  wiki.page.confirm("https://example.org/skills");
+  wiki.hide();
+  t.mock.timers.tick(300_000);
+  wiki.page.place(1.5, []);
+  t.mock.timers.tick(300_000);
+  assert.equal(wiki.sent.at(-1), null);
+  wiki.hide();
+  assert.equal(wiki.sent.at(-1), null);
+  wiki.show();
+  t.mock.timers.tick(600_000);
+  assert.equal(wiki.sent.at(-1)[0], "https://example.org/skills");
+  assert.equal(other.sent.length, 1);
+});
+
 test("web cards accept public HTTPS references and local file URLs", () => {
   assert.equal(
     layout.webUrl(" file:///C:/My Docs/index.html?q=1#intro "),
