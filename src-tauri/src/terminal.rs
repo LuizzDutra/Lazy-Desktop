@@ -27,28 +27,77 @@ pub struct Sessions {
 fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-fn command() -> CommandBuilder {
-    #[cfg(windows)]
-    let mut cmd = {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        let mut ps = CommandBuilder::new(
-            std::path::PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
-        );
-        ps.args(["-NoLogo", "-NoProfile"]);
-        ps
+#[cfg(windows)]
+fn system_shell(name: &str) -> Option<std::path::PathBuf> {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let file = match name {
+        "powershell" | "default" => r"WindowsPowerShell\v1.0\powershell.exe",
+        "cmd" => "cmd.exe",
+        "wsl" => "wsl.exe",
+        _ => return None,
     };
+    Some(std::path::PathBuf::from(root).join("System32").join(file))
+}
+
+#[tauri::command]
+pub fn term_shells() -> Vec<&'static str> {
+    #[cfg(windows)]
+    return ["powershell", "cmd", "wsl"]
+        .into_iter()
+        .filter(|name| system_shell(name).is_some_and(|path| path.is_file()))
+        .collect();
     #[cfg(not(windows))]
-    let mut cmd = CommandBuilder::new("/bin/sh");
+    Vec::new()
+}
+
+fn command(shell: &str, executable: &str, directory: &str) -> Result<CommandBuilder, String> {
+    let mut cmd = match shell {
+        "custom" => {
+            let path = std::path::Path::new(executable);
+            if !path.is_absolute() || !path.is_file() {
+                return Err("Choose an existing executable by absolute path".into());
+            }
+            CommandBuilder::new(path)
+        }
+        #[cfg(windows)]
+        name => {
+            let path = system_shell(name).ok_or("Unsupported shell")?;
+            let mut cmd = CommandBuilder::new(path);
+            match name {
+                "powershell" | "default" => cmd.args(["-NoLogo", "-NoProfile"]),
+                "wsl" => {
+                    if !directory.is_empty() && !directory.starts_with('/') {
+                        return Err("WSL needs an absolute Linux directory".into());
+                    }
+                    cmd.args(["--cd", if directory.is_empty() { "~" } else { directory }]);
+                }
+                _ => {}
+            }
+            cmd
+        }
+        #[cfg(not(windows))]
+        "default" => CommandBuilder::new("/bin/sh"),
+        #[cfg(not(windows))]
+        _ => return Err("Unsupported shell".into()),
+    };
     cmd.env("TERM", "xterm-256color");
-    if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
+    if shell != "wsl" && !directory.is_empty() {
+        let path = std::path::Path::new(directory);
+        if !path.is_absolute() || !path.is_dir() {
+            return Err("Choose an existing working directory by absolute path".into());
+        }
+        cmd.cwd(path);
+    } else if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+    {
         cmd.cwd(home);
     }
-    cmd
+    Ok(cmd)
 }
 impl Sessions {
     fn start(
         &self,
         dimensions: PtySize,
+        command: CommandBuilder,
         output: impl Fn(Vec<u8>) -> bool + Send + 'static,
     ) -> Result<u32, String> {
         let mut shells = self.shells.lock().map_err(error)?;
@@ -58,7 +107,7 @@ impl Sessions {
         let pair = native_pty_system().openpty(dimensions).map_err(error)?;
         let mut reader = pair.master.try_clone_reader().map_err(error)?;
         let mut writer = pair.master.take_writer().map_err(error)?;
-        let mut child = pair.slave.spawn_command(command()).map_err(error)?;
+        let mut child = pair.slave.spawn_command(command).map_err(error)?;
         drop(pair.slave);
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let (input, rx) = mpsc::sync_channel::<String>(256);
@@ -152,14 +201,33 @@ impl Sessions {
         }
     }
 }
+#[derive(serde::Deserialize)]
+pub struct Launch {
+    shell: String,
+    executable: String,
+    directory: String,
+    args: Vec<String>,
+}
+impl Launch {
+    fn build(self) -> Result<CommandBuilder, String> {
+        if self.args.iter().any(|arg| arg.contains('\0')) {
+            return Err("Terminal arguments cannot contain NUL characters".into());
+        }
+        let mut cmd = command(&self.shell, &self.executable, &self.directory)?;
+        cmd.args(self.args);
+        Ok(cmd)
+    }
+}
 #[tauri::command]
 pub fn term_start(
     state: State<'_, Sessions>,
     cols: u16,
     rows: u16,
+    launch: Launch,
     output: Channel<Response>,
 ) -> Result<u32, String> {
-    state.start(size(cols, rows)?, move |bytes| {
+    let cmd = launch.build()?;
+    state.start(size(cols, rows)?, cmd, move |bytes| {
         output.send(Response::new(bytes)).is_ok()
     })
 }
@@ -196,11 +264,82 @@ fn size(cols: u16, rows: u16) -> Result<PtySize, String> {
 mod tests {
     use super::*;
     #[test]
+    fn launch_paths_are_literal_and_validated() {
+        assert!(command("unknown", "", "").is_err());
+        assert!(command("custom", "relative", "").is_err());
+        assert!(command("default", "", "relative").is_err());
+        let exe = std::env::current_exe().unwrap();
+        let dir = exe.parent().unwrap();
+        let cmd = command("custom", exe.to_str().unwrap(), dir.to_str().unwrap()).unwrap();
+        assert_eq!(cmd.get_argv(), &[exe.clone().into_os_string()]);
+        assert_eq!(cmd.get_cwd().unwrap().as_os_str(), dir.as_os_str());
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_shells() {
+        assert_eq!(
+            command("cmd", "", "").unwrap().get_argv()[0],
+            system_shell("cmd").unwrap()
+        );
+        let cmd = command("wsl", "", "/home/my project").unwrap();
+        assert_eq!(&cmd.get_argv()[1..], ["--cd", "/home/my project"]);
+        assert!(command("wsl", "", "relative").is_err());
+    }
+    #[test]
+    fn profile_arguments_preserve_boundaries() {
+        let launch: Launch = serde_json::from_value(serde_json::json!({
+            "shell": "default", "executable": "", "directory": "",
+            "args": ["--project", "my project", "a&b"]
+        }))
+        .unwrap();
+        let cmd = launch.build().unwrap();
+        let argv = cmd.get_argv();
+        assert_eq!(&argv[argv.len() - 3..], ["--project", "my project", "a&b"]);
+    }
+    #[test]
+    #[ignore = "requires an explicitly supplied local CLI and expected output"]
+    fn profile_smoke() {
+        let launch: Launch =
+            serde_json::from_str(&std::env::var("LAZY_TEST_PROFILE").unwrap()).unwrap();
+        let expected = std::env::var("LAZY_TEST_EXPECT").unwrap();
+        let sessions = Sessions::default();
+        let (tx, rx) = mpsc::channel();
+        let id = sessions
+            .start(
+                size(120, 30).unwrap(),
+                launch.build().unwrap(),
+                move |data| tx.send(data).is_ok(),
+            )
+            .unwrap();
+        let mut output = String::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while let Ok(bytes) =
+            rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        {
+            if bytes.is_empty() || std::time::Instant::now() >= deadline {
+                break;
+            }
+            output.push_str(&String::from_utf8_lossy(&bytes));
+            if output.ends_with("\x1b[6n") {
+                let _ = sessions.write(id, "\x1b[1;1R".into());
+            }
+            if output.contains(&expected) {
+                break;
+            }
+        }
+        sessions.stop(id);
+        assert!(output.contains(&expected), "{output:?}");
+    }
+    #[test]
     fn round_trip() {
         let sessions = Sessions::default();
         let (tx, rx) = std::sync::mpsc::channel();
         let id = sessions
-            .start(size(90, 30).unwrap(), move |data| tx.send(data).is_ok())
+            .start(
+                size(90, 30).unwrap(),
+                command("default", "", "").unwrap(),
+                move |data| tx.send(data).is_ok(),
+            )
             .unwrap();
         sessions.resize(id, size(92, 28).unwrap()).unwrap();
         sessions.write(id, "echo 812739\r".into()).unwrap();

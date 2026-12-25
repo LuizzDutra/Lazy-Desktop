@@ -26,7 +26,112 @@ export const kinds = [
 ] as const;
 export type Kind = (typeof kinds)[number];
 export const frames = ["Standard", "Compact", "Borderless"] as const;
+export const shellNames = {
+  default: "Default shell",
+  powershell: "Windows PowerShell",
+  cmd: "Command Prompt",
+  wsl: "WSL",
+  custom: "Custom executable",
+};
+export type TerminalSettings = {
+  shell: keyof typeof shellNames;
+  executable: string;
+  directory: string;
+  fontSize: number;
+  args: string;
+  fontFamily: string;
+  scrollback: number;
+  foreground: string;
+  background: string;
+  cursor: string;
+  cursorStyle: "block" | "underline" | "bar";
+  cursorBlink: boolean;
+  copyOnSelection: boolean;
+  rightClickPaste: boolean;
+};
+export const terminalDefaults: TerminalSettings = {
+  shell: "default",
+  executable: "",
+  directory: "",
+  fontSize: 14,
+  args: "",
+  fontFamily: "Consolas, monospace",
+  scrollback: 3000,
+  foreground: "#e1edf6",
+  background: "#10161d",
+  cursor: "#8ce9ca",
+  cursorStyle: "block",
+  cursorBlink: false,
+  copyOnSelection: false,
+  rightClickPaste: false,
+};
+export type TerminalProfile = { name: string; settings: TerminalSettings };
+export type SessionState = {
+  status: "starting" | "running" | "ended";
+  unread: boolean;
+};
+export function sessionLabel({ status, unread }: SessionState) {
+  const label = { starting: "Starting…", running: "Live", ended: "Ended" }[
+    status
+  ];
+  return unread ? `${label} · Unread` : label;
+}
+export function sessionSummary(
+  space: Space,
+  sessions: ReadonlyMap<string, SessionState>,
+) {
+  const states = space.cards.flatMap((c) => sessions.get(c.id) ?? []);
+  return (["running", "starting", "ended", "unread"] as const)
+    .flatMap((key) => {
+      const count = states.filter((s) =>
+        key === "unread" ? s.unread : s.status === key,
+      ).length;
+      return count ? [`${count} ${key === "running" ? "live" : key}`] : [];
+    })
+    .join(" · ");
+}
+export function terminalArgs(args: string) {
+  return args.split(/\r?\n/).filter((line) => line.length > 0);
+}
+function upgradeTerminal(card: Card) {
+  const t = card.terminal;
+  if (t === undefined) return true;
+  if (!t || typeof t !== "object") return false;
+  // Early 3.5.3 layouts only stored launch paths and the base font size.
+  if (t.args !== undefined) return validTerminal(t);
+  if (
+    !["shell", "executable", "directory", "fontSize"].every((key) => key in t)
+  )
+    return false;
+  card.terminal = { ...terminalDefaults, ...t };
+  return validTerminal(card.terminal);
+}
+function validTerminal(t: TerminalSettings) {
+  return (
+    t &&
+    Object.keys(shellNames).includes(t.shell) &&
+    typeof t.executable === "string" &&
+    typeof t.directory === "string" &&
+    Number.isInteger(t.fontSize) &&
+    t.fontSize >= 8 &&
+    t.fontSize <= 32 &&
+    typeof t.args === "string" &&
+    !t.args.includes("\0") &&
+    typeof t.fontFamily === "string" &&
+    Number.isInteger(t.scrollback) &&
+    t.scrollback >= 0 &&
+    t.scrollback <= 100000 &&
+    [t.foreground, t.background, t.cursor].every(
+      (c) => typeof c === "string" && /^#[a-f0-9]{6}$/i.test(c),
+    ) &&
+    ["block", "underline", "bar"].includes(t.cursorStyle) &&
+    [t.cursorBlink, t.copyOnSelection, t.rightClickPaste].every(
+      (b) => typeof b === "boolean",
+    )
+  );
+}
 export type Card = Rect & {
+  terminal?: TerminalSettings;
   frame?: (typeof frames)[number];
   kind?: Kind;
   hidden?: boolean;
@@ -46,7 +151,32 @@ export type Space = {
   view: View;
   cards: Card[];
 };
-export type Layout = { version: 1; active: string; spaces: Space[] };
+export type Layout = {
+  version: 1;
+  active: string;
+  spaces: Space[];
+  profiles?: TerminalProfile[];
+};
+function validProfiles(profiles: TerminalProfile[]) {
+  const names = new Set<string>();
+  return (
+    Array.isArray(profiles) &&
+    profiles.every((p) => {
+      if (
+        !p ||
+        typeof p.name !== "string" ||
+        !p.name.trim() ||
+        p.name.length > 48 ||
+        !validTerminal(p.settings)
+      )
+        return false;
+      const key = p.name.trim().toLowerCase();
+      if (names.has(key)) return false;
+      names.add(key);
+      return true;
+    })
+  );
+}
 export function webUrl(input: string): string | null {
   const value = input.trim();
   try {
@@ -178,6 +308,7 @@ export function decode(raw: string): Layout {
     typeof id === "string" && id.length > 0 && !ids.has(id) && !!ids.add(id);
   const valid = (c: Card) =>
     unique(c.id) &&
+    upgradeTerminal(c) &&
     (c.locked === undefined || typeof c.locked === "boolean") &&
     (c.hidden === undefined || typeof c.hidden === "boolean") &&
     (c.kind === undefined || kinds.includes(c.kind)) &&
@@ -191,6 +322,7 @@ export function decode(raw: string): Layout {
     c.opacity <= 100;
   if (
     doc.version !== 1 ||
+    (doc.profiles !== undefined && !validProfiles(doc.profiles)) ||
     !Array.isArray(doc.spaces) ||
     !doc.spaces.some((s) => s.id === doc.active) ||
     !doc.spaces.every(
@@ -239,9 +371,9 @@ export function zoom(view: View, x: number, y: number, target: number): View {
     z,
   };
 }
-export function terminalViewport(z: number) {
+export function terminalViewport(z: number, base = terminalDefaults.fontSize) {
   // xterm hit-tests in untransformed CSS pixels, so scale the grid, not its pixels.
-  return { scale: 1 / z, size: `${100 * z}%`, fontSize: 14 * z };
+  return { scale: 1 / z, size: `${100 * z}%`, fontSize: base * z };
 }
 
 export type DragSource = "canvas" | "header" | "resize" | "grip" | "action";

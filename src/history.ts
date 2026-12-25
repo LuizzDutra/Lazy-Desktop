@@ -42,7 +42,10 @@ export function travel(
   const cards = target.cards.map((c) => {
     const existing = current.get(c.id);
     // Text edits have their own native history. Never rewind notes or web navigation.
-    return existing ? { ...c, title: existing.title, text: existing.text } : c;
+    if (!existing) return c;
+    const restored = { ...c, title: existing.title, text: existing.text };
+    if (existing.terminal) restored.terminal = existing.terminal;
+    return restored;
   });
   const opposite = direction === "undo" ? "redo" : "undo";
   return {

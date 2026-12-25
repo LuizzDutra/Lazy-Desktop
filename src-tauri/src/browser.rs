@@ -52,6 +52,17 @@ fn create(w: &WebviewWindow, id: &str, bounds: wry::Rect) -> Result<WebView, Str
         let settings = core.Settings().map_err(err)?;
         let mut token = 0;
         let host = w.clone();
+        let card = id.to_owned();
+        view.controller()
+            .add_GotFocus(
+                &webview2_com::FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    let _ = host.emit("page-focused", &card);
+                    Ok(())
+                })),
+                &mut token,
+            )
+            .map_err(err)?;
+        let host = w.clone();
         let event = format!("page-url-{id}");
         core.add_SourceChanged(
             &webview2_com::SourceChangedEventHandler::create(Box::new(move |sender, _| {
@@ -200,6 +211,36 @@ pub async fn web_sync(window: WebviewWindow, id: String, placement: Option<Place
     window
         .run_on_main_thread(move || {
             let _ = tx.send(sync(&w, id, placement));
+        })
+        .map_err(err)?;
+    rx.await.map_err(err)?
+}
+
+#[tauri::command]
+pub async fn web_focus(window: WebviewWindow, id: String) -> Outcome {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible};
+    if window.label() != "main" {
+        return Err("Invalid host".into());
+    }
+    let w = window.clone();
+    let (tx, rx) = futures_channel::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            // Never reactivate an overlay the user has already left.
+            let result = PAGES.with_borrow(|pages| {
+                let Some(page) = pages.get(&id) else {
+                    return Ok(());
+                };
+                if *w.state::<std::sync::Mutex<crate::Mode>>().lock().unwrap()
+                    == crate::Mode::Interactive
+                    && unsafe { GetForegroundWindow() } == w.hwnd().map_err(err)?.0
+                    && unsafe { IsWindowVisible(page.view.hwnd().0) } != 0
+                {
+                    page.view.focus().map_err(err)?;
+                }
+                Ok(())
+            });
+            let _ = tx.send(result);
         })
         .map_err(err)?;
     rx.await.map_err(err)?

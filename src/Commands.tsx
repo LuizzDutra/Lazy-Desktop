@@ -7,6 +7,7 @@ import {
   themes,
   type Kind,
   type Layout,
+  sessionSummary,
   type Space,
 } from "./layout";
 import { Widgets, type WidgetProps } from "./Widgets";
@@ -17,7 +18,7 @@ export type Panel = "spaces" | "widgets" | "add" | "settings" | "shortcuts";
 const widgets: Record<Kind, [string, string]> = {
   note: ["Note", "Jot down plain text."],
   markdown: ["Markdown", "Write, import or preview a formatted guide."],
-  terminal: ["Terminal", "Start a local PowerShell session."],
+  terminal: ["Terminal", "Start a local shell or launch profile."],
   web: ["Web", "Browse an HTTPS site in an isolated view."],
   clock: ["Clock", "Show the local time and date."],
   interaction: [
@@ -35,7 +36,7 @@ type Props = WidgetProps & {
   add: (kind: Kind) => void;
 };
 
-function Workspaces({ doc, space, commit, change }: Props) {
+function Workspaces({ doc, space, commit, change, live }: Props) {
   const [action, setAction] = useState<"new" | "rename" | "delete" | null>(
     null,
   );
@@ -123,6 +124,7 @@ function Workspaces({ doc, space, commit, change }: Props) {
               {s.cards.length} {s.cards.length === 1 ? "widget" : "widgets"} ·{" "}
               {s.theme}
             </small>
+            <small>{sessionSummary(s, live)}</small>
           </span>
           {s === space && (
             <span className="end">

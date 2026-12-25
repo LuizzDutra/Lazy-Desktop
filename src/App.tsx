@@ -35,13 +35,15 @@ import { Toolbar } from "./Toolbar";
 import type { Panel } from "./Commands";
 import { Visibility, WidgetFrame } from "./WidgetFrame";
 import { Icon } from "./Icon";
-import { Web } from "./Web";
+import { Web, restorePageFocus } from "./Web";
 import { Clock, MarkdownNote } from "./Notes";
-import type { SessionState } from "./Shell";
+import type { SessionState } from "./layout";
 const Shell = lazy(() => import("./Shell"));
 
 const win = getCurrentWindow();
 const release = () => invoke("passive");
+const widgetInput =
+  'article > textarea, .ld-note-source, .web-bar input, .shell[data-live="true"] .xterm textarea';
 function useNativeValue(event: string, command: string, initial: string) {
   const [value, set] = useState(initial);
   useEffect(() => {
@@ -158,6 +160,9 @@ function Workspace({
   const onLive = useCallback(
     (id: string, state?: SessionState) =>
       setLive((existing) => {
+        const prior = existing.get(id);
+        if (prior?.status === state?.status && prior?.unread === state?.unread)
+          return existing;
         const next = new Map(existing);
         if (state) next.set(id, state);
         else next.delete(id);
@@ -187,7 +192,7 @@ function Workspace({
   const { change, undo, redo, slider, forget } = useLayoutHistory(
     space,
     patch,
-    live,
+    { has: (id) => live.has(id) && live.get(id)?.status !== "ended" },
     drag,
     editing && !panel,
     () => {
@@ -197,7 +202,10 @@ function Workspace({
     },
   );
   const update = (id: string, delta: Partial<Card>) => {
-    const apply = "text" in delta || "title" in delta ? patch : change;
+    const apply =
+      "text" in delta || "title" in delta || "terminal" in delta
+        ? patch
+        : change;
     apply({ cards: cards.map((c) => (c.id === id ? { ...c, ...delta } : c)) });
   };
   const full = mode === "Interactive" ? maximized : null;
@@ -205,6 +213,37 @@ function Workspace({
     s === space && cardVisible(c, mode) && (!full || full === c.id);
   const interactive = (s: Space, c: Card) =>
     visible(s, c) && mode === "Interactive";
+  // Keep the typing destination separate from the toolbar/action button that
+  // releases focus. Markdown replaces its editor with a preview while passive.
+  const lastInput = useRef<{ id: string; page: boolean } | null>(null);
+  const previousMode = useRef(mode);
+  useEffect(() => {
+    const sub = win.listen<string>("page-focused", ({ payload }) => {
+      lastInput.current = { id: payload, page: true };
+    });
+    return () => {
+      void sub.then((off) => off());
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const before = previousMode.current;
+    previousMode.current = mode;
+    const saved = lastInput.current;
+    if (!saved) return;
+    const card = cards.find((c) => c.id === saved.id);
+    if (!card || card.hidden || editing) {
+      lastInput.current = null;
+      return;
+    }
+    if (mode !== "Interactive" || (before !== "Passive" && before !== "Hidden"))
+      return;
+    if (saved.page)
+      return restorePageFocus(saved.id, () => lastInput.current === saved);
+    const widget = document.getElementById(`widget-${saved.id}`);
+    widget
+      ?.querySelector<HTMLElement>(widgetInput)
+      ?.focus({ preventScroll: true });
+  }, [mode, cards, editing]);
   const toggle = (id: string) => {
     maximize(null);
     const card = cards.find((c) => c.id === id);
@@ -471,6 +510,12 @@ function Workspace({
           {s.cards.map((c, index) => (
             <article
               hidden={!visible(s, c)}
+              id={`widget-${c.id}`}
+              onFocusCapture={(event) => {
+                if (interactive(s, c) && event.target.matches(widgetInput)) {
+                  lastInput.current = { id: c.id, page: false };
+                }
+              }}
               data-frame={
                 isAction(c.kind) ? undefined : (c.frame ?? "Standard")
               }
@@ -571,6 +616,13 @@ function Workspace({
                     <Suspense fallback={<small>Loading terminal…</small>}>
                       <Shell
                         id={c.id}
+                        settings={c.terminal}
+                        profiles={doc.profiles ?? []}
+                        onProfiles={(profiles) =>
+                          setDoc((d) => ({ ...d, profiles }))
+                        }
+                        visible={visible(s, c) && !editing}
+                        onSettings={(terminal) => update(c.id, { terminal })}
                         onLive={onLive}
                         zoom={full === c.id ? 1 : s.view.z}
                         interactive={interactive(s, c)}

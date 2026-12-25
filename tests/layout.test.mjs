@@ -129,12 +129,110 @@ test("versioned workspace survives a round trip; invalid layouts are refused", (
   }
 });
 
+test("terminal preferences survive reload and layout undo without changing other widgets", () => {
+  const space = layout.createSpace("Work");
+  const card = { ...layout.note(1, 1, 2), kind: "terminal" };
+  space.cards.push(card);
+  const history = record(emptyHistory, space);
+  const terminal = {
+    ...layout.terminalDefaults,
+    shell: "custom",
+    executable: "/bin/sh",
+    directory: "/tmp",
+    fontSize: 18,
+  };
+  const updated = {
+    ...space,
+    cards: [space.cards[0], { ...card, x: 99, terminal }],
+  };
+  const restored = travel(history, "undo", updated, new Set()).space;
+  assert.deepEqual(restored.cards[1], { ...card, terminal });
+  assert.equal(restored.cards[0].terminal, undefined);
+  const decode = () =>
+    layout.decode(
+      JSON.stringify({ version: 1, active: space.id, spaces: [restored] }),
+    );
+  assert.deepEqual(decode().spaces[0].cards[1].terminal, terminal);
+  for (const invalid of [
+    { shell: "unknown" },
+    { directory: 42 },
+    { fontSize: 0 },
+    { fontSize: 33 },
+  ]) {
+    restored.cards[1].terminal = { ...terminal, ...invalid };
+    assert.throws(decode);
+  }
+});
+
+test("profile settings are validated and arguments stay literal across reload", () => {
+  const space = layout.createSpace("Work");
+  const settings = {
+    ...layout.terminalDefaults,
+    args: "--dir\r\nmy project\n\na&b",
+    cursorStyle: "bar",
+    scrollback: 12000,
+  };
+  const profiles = [{ name: "Project", settings }];
+  const doc = { version: 1, active: space.id, spaces: [space], profiles };
+  const load = () => layout.decode(JSON.stringify(doc));
+  assert.deepEqual(load().profiles, profiles);
+  assert.deepEqual(layout.terminalArgs(settings.args), [
+    "--dir",
+    "my project",
+    "a&b",
+  ]);
+  for (const bad of [
+    { args: [1] },
+    { args: "\0" },
+    { cursorStyle: "random" },
+    { background: "bad" },
+    { scrollback: 100001 },
+    { rightClickPaste: 1 },
+  ]) {
+    profiles[0].settings = { ...settings, ...bad };
+    assert.throws(load);
+  }
+  profiles[0].settings = settings;
+  profiles.push({ name: "project", settings });
+  assert.throws(load);
+});
+
+test("legacy terminals get safe defaults and only runtime state contributes to activity", () => {
+  const space = layout.createSpace("Work");
+  const legacy = {
+    shell: "default",
+    executable: "",
+    directory: "",
+    fontSize: 18,
+  };
+  const card = {
+    ...layout.note(1, 1, 1),
+    kind: "terminal",
+    terminal: legacy,
+    hidden: true,
+  };
+  space.cards = [card];
+  const restored = layout.decode(
+    JSON.stringify({ version: 1, active: space.id, spaces: [space] }),
+  ).spaces[0];
+  assert.deepEqual(restored.cards[0].terminal, {
+    ...layout.terminalDefaults,
+    ...legacy,
+  });
+  const sessions = new Map([[card.id, { status: "ended", unread: true }]]);
+  assert.equal(layout.sessionSummary(restored, sessions), "1 ended · 1 unread");
+  const copy = layout.duplicateSpace(restored, [restored]);
+  assert.deepEqual(copy.cards[0].terminal, restored.cards[0].terminal);
+  assert.equal(layout.sessionSummary(copy, sessions), "");
+});
+
 test("terminal cells and mouse distances use the same pixels at workspace zoom", () => {
   for (const z of [0.15, 0.75, 0.9, 1, 1.1, 2]) {
     const { scale, size, fontSize } = layout.terminalViewport(z);
     assert.equal(z * scale, 1);
     assert.equal(size, `${100 * z}%`);
     assert.equal(fontSize, 14 * z);
+    assert.equal(layout.terminalViewport(z, 18).fontSize, 18 * z);
   }
 });
 

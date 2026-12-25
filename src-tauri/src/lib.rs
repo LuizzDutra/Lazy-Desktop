@@ -10,6 +10,11 @@ mod browser {
     }
 
     #[tauri::command]
+    pub fn web_focus() -> Result<(), String> {
+        web_sync()
+    }
+
+    #[tauri::command]
     pub fn web_back() -> Result<(), String> {
         web_sync()
     }
@@ -126,6 +131,8 @@ pub fn run() {
             buttons::passive_buttons,
             browser::web_sync,
             browser::web_back,
+            browser::web_focus,
+            terminal::term_shells,
             terminal::term_start,
             terminal::term_input,
             terminal::term_stop,
