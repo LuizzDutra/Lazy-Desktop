@@ -1819,6 +1819,7 @@ dependencies = [
  "futures-channel",
  "portable-pty",
  "rusqlite",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",

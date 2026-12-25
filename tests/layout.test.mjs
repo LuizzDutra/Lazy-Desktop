@@ -164,6 +164,68 @@ test("terminal preferences survive reload and layout undo without changing other
   }
 });
 
+test("profile settings are validated and arguments stay literal across reload", () => {
+  const space = layout.createSpace("Work");
+  const settings = {
+    ...layout.terminalDefaults,
+    args: "--dir\r\nmy project\n\na&b",
+    cursorStyle: "bar",
+    scrollback: 12000,
+  };
+  const profiles = [{ name: "Project", settings }];
+  const doc = { version: 1, active: space.id, spaces: [space], profiles };
+  const load = () => layout.decode(JSON.stringify(doc));
+  assert.deepEqual(load().profiles, profiles);
+  assert.deepEqual(layout.terminalArgs(settings.args), [
+    "--dir",
+    "my project",
+    "a&b",
+  ]);
+  for (const bad of [
+    { args: [1] },
+    { args: "\0" },
+    { cursorStyle: "random" },
+    { background: "bad" },
+    { scrollback: 100001 },
+    { rightClickPaste: 1 },
+  ]) {
+    profiles[0].settings = { ...settings, ...bad };
+    assert.throws(load);
+  }
+  profiles[0].settings = settings;
+  profiles.push({ name: "project", settings });
+  assert.throws(load);
+});
+
+test("legacy terminals get safe defaults and only runtime state contributes to activity", () => {
+  const space = layout.createSpace("Work");
+  const legacy = {
+    shell: "default",
+    executable: "",
+    directory: "",
+    fontSize: 18,
+  };
+  const card = {
+    ...layout.note(1, 1, 1),
+    kind: "terminal",
+    terminal: legacy,
+    hidden: true,
+  };
+  space.cards = [card];
+  const restored = layout.decode(
+    JSON.stringify({ version: 1, active: space.id, spaces: [space] }),
+  ).spaces[0];
+  assert.deepEqual(restored.cards[0].terminal, {
+    ...layout.terminalDefaults,
+    ...legacy,
+  });
+  const sessions = new Map([[card.id, { status: "ended", unread: true }]]);
+  assert.equal(layout.sessionSummary(restored, sessions), "1 ended · 1 unread");
+  const copy = layout.duplicateSpace(restored, [restored]);
+  assert.deepEqual(copy.cards[0].terminal, restored.cards[0].terminal);
+  assert.equal(layout.sessionSummary(copy, sessions), "");
+});
+
 test("terminal cells and mouse distances use the same pixels at workspace zoom", () => {
   for (const z of [0.15, 0.75, 0.9, 1, 1.1, 2]) {
     const { scale, size, fontSize } = layout.terminalViewport(z);

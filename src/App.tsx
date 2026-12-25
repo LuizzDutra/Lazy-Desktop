@@ -37,7 +37,7 @@ import { Visibility, WidgetFrame } from "./WidgetFrame";
 import { Icon } from "./Icon";
 import { Web } from "./Web";
 import { Clock, MarkdownNote } from "./Notes";
-import type { SessionState } from "./Shell";
+import type { SessionState } from "./layout";
 const Shell = lazy(() => import("./Shell"));
 
 const win = getCurrentWindow();
@@ -158,6 +158,9 @@ function Workspace({
   const onLive = useCallback(
     (id: string, state?: SessionState) =>
       setLive((existing) => {
+        const prior = existing.get(id);
+        if (prior?.status === state?.status && prior?.unread === state?.unread)
+          return existing;
         const next = new Map(existing);
         if (state) next.set(id, state);
         else next.delete(id);
@@ -187,7 +190,7 @@ function Workspace({
   const { change, undo, redo, slider, forget } = useLayoutHistory(
     space,
     patch,
-    live,
+    { has: (id) => live.has(id) && live.get(id)?.status !== "ended" },
     drag,
     editing && !panel,
     () => {
@@ -575,6 +578,11 @@ function Workspace({
                       <Shell
                         id={c.id}
                         settings={c.terminal}
+                        profiles={doc.profiles ?? []}
+                        onProfiles={(profiles) =>
+                          setDoc((d) => ({ ...d, profiles }))
+                        }
+                        visible={visible(s, c) && !editing}
                         onSettings={(terminal) => update(c.id, { terminal })}
                         onLive={onLive}
                         zoom={full === c.id ? 1 : s.view.z}

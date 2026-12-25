@@ -201,17 +201,32 @@ impl Sessions {
         }
     }
 }
+#[derive(serde::Deserialize)]
+pub struct Launch {
+    shell: String,
+    executable: String,
+    directory: String,
+    args: Vec<String>,
+}
+impl Launch {
+    fn build(self) -> Result<CommandBuilder, String> {
+        if self.args.iter().any(|arg| arg.contains('\0')) {
+            return Err("Terminal arguments cannot contain NUL characters".into());
+        }
+        let mut cmd = command(&self.shell, &self.executable, &self.directory)?;
+        cmd.args(self.args);
+        Ok(cmd)
+    }
+}
 #[tauri::command]
 pub fn term_start(
     state: State<'_, Sessions>,
     cols: u16,
     rows: u16,
-    shell: String,
-    executable: String,
-    directory: String,
+    launch: Launch,
     output: Channel<Response>,
 ) -> Result<u32, String> {
-    let cmd = command(&shell, &executable, &directory)?;
+    let cmd = launch.build()?;
     state.start(size(cols, rows)?, cmd, move |bytes| {
         output.send(Response::new(bytes)).is_ok()
     })
@@ -269,6 +284,51 @@ mod tests {
         let cmd = command("wsl", "", "/home/my project").unwrap();
         assert_eq!(&cmd.get_argv()[1..], ["--cd", "/home/my project"]);
         assert!(command("wsl", "", "relative").is_err());
+    }
+    #[test]
+    fn profile_arguments_preserve_boundaries() {
+        let launch: Launch = serde_json::from_value(serde_json::json!({
+            "shell": "default", "executable": "", "directory": "",
+            "args": ["--project", "my project", "a&b"]
+        }))
+        .unwrap();
+        let cmd = launch.build().unwrap();
+        let argv = cmd.get_argv();
+        assert_eq!(&argv[argv.len() - 3..], ["--project", "my project", "a&b"]);
+    }
+    #[test]
+    #[ignore = "requires an explicitly supplied local CLI and expected output"]
+    fn profile_smoke() {
+        let launch: Launch =
+            serde_json::from_str(&std::env::var("LAZY_TEST_PROFILE").unwrap()).unwrap();
+        let expected = std::env::var("LAZY_TEST_EXPECT").unwrap();
+        let sessions = Sessions::default();
+        let (tx, rx) = mpsc::channel();
+        let id = sessions
+            .start(
+                size(120, 30).unwrap(),
+                launch.build().unwrap(),
+                move |data| tx.send(data).is_ok(),
+            )
+            .unwrap();
+        let mut output = String::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while let Ok(bytes) =
+            rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        {
+            if bytes.is_empty() || std::time::Instant::now() >= deadline {
+                break;
+            }
+            output.push_str(&String::from_utf8_lossy(&bytes));
+            if output.ends_with("\x1b[6n") {
+                let _ = sessions.write(id, "\x1b[1;1R".into());
+            }
+            if output.contains(&expected) {
+                break;
+            }
+        }
+        sessions.stop(id);
+        assert!(output.contains(&expected), "{output:?}");
     }
     #[test]
     fn round_trip() {

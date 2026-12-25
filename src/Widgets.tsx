@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./Icon";
-import type { SessionState } from "./Shell";
+import { sessionLabel, type SessionState } from "./layout";
 import {
   isAction,
   visibility,
@@ -54,6 +54,7 @@ export function Widgets({
         <p>
           Remove <b>{selected.title || "Untitled"}</b>?{" "}
           {live.has(selected.id) &&
+            live.get(selected.id)?.status !== "ended" &&
             "This will end the terminal session and discard its scrollback."}
         </p>
         <button autoFocus onClick={() => setRemoving(undefined)}>
@@ -234,12 +235,7 @@ export function Widgets({
                 <small>
                   {catalog[c.kind ?? "note"][0]} ·{" "}
                   {c.hidden ? "Hidden" : "Visible"}
-                  {live.has(c.id) && (
-                    <b>
-                      {" "}
-                      · {live.get(c.id) === "running" ? "Live" : "Starting…"}
-                    </b>
-                  )}
+                  {live.has(c.id) && <b> · {sessionLabel(live.get(c.id)!)}</b>}
                 </small>
               </span>
             </label>

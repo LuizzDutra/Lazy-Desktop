@@ -13,7 +13,9 @@
   align-items: center;
   gap: 4px;
   padding: 5px 10px;
-  font: 12px Consolas, monospace;
+  font:
+    12px Consolas,
+    monospace;
   color: var(--accent);
 }
 .shell-tools span {
@@ -28,7 +30,8 @@
 }
 .shell-settings {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  align-items: start;
   gap: 8px;
   max-height: 50%;
   overflow: auto;
@@ -40,8 +43,51 @@
   gap: 4px;
   min-width: 0;
 }
-.shell-settings input {
+.shell-settings input,
+.shell-settings textarea,
+.shell-find input {
   user-select: text;
+}
+.shell-settings textarea {
+  border: 1px solid var(--line);
+  background: #ffffff0b;
+  padding: 5px;
+  resize: vertical;
+}
+.profile-tools,
+.shell-settings small {
+  grid-column: 1 / -1;
+}
+.shell-settings small {
+  font-size: inherit;
+  color: #b6cad6;
+}
+.profile-tools,
+.terminal-colors,
+.shell-settings .terminal-check {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.terminal-colors {
+  justify-content: space-between;
+  text-transform: capitalize;
+}
+.profile-tools select,
+.profile-tools input,
+.shell-find input {
+  flex: 1 1 125px;
+}
+.profile-tools button {
+  padding: 5px;
+}
+.shell-settings input[type="color"] {
+  width: 100%;
+  padding: 0;
+}
+.shell-settings input[type="range"] {
+  width: 100%;
 }
 .shell-viewport {
   flex: 1;
