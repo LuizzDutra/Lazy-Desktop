@@ -60,5 +60,6 @@ The canvas uses pointer capture and a shared CSS transform rather than React Flo
 - `src-tauri/` — Rust application, Windows integration, storage and Tauri configuration.
 - `assets/icons/` — SVG artwork shown in this README and kept for future app icons.
 - `tests/` — frontend layout tests. Rust tests live alongside the native modules.
+- `.specs/` — behavior specifications. Use the [Spec Graph skill](https://github.com/LuizzDutra/skills/tree/main/spec-graph) to explore the [Web widget lifecycle](.specs/browser-idle/spec.yaml) as an interactive graph and see which tests cover the ten-minute timeout for hidden pages.
 - `scripts/` — Windows measurement tools. See [testing and performance](docs/testing.md).
 - `spikes/` — optional, Git-ignored experiments. The application builds without this directory. Give each runnable experiment its own Tauri identifier so it cannot take over the main instance or change your saved workspace.
