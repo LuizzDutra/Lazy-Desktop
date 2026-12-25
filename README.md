@@ -4,6 +4,8 @@
 
 A Windows-first, click-through workspace for notes, Markdown, clocks and local terminals over games and other applications. It uses React and TypeScript on a transparent Tauri 2 window, without game hooks, process inspection or input automation.
 
+![Lazy Desktop interface: the README rendered in the Quick notes widget, the toolbar, and two terminal widgets over a dark background](assets/screenshot.png)
+
 ## Build on Windows
 
 Use Node.js 24 with npm, Rust stable MSVC, Visual Studio C++ build tools, the Windows SDK and WebView2. Run these commands from the repository root:
