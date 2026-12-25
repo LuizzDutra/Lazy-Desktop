@@ -9,6 +9,7 @@ import {
   type Layout,
   type Space,
 } from "./layout";
+import { Widgets, type WidgetProps } from "./Widgets";
 import { Icon } from "./Icon";
 import { ShortcutSettings } from "./ShortcutSettings";
 
@@ -26,16 +27,12 @@ const widgets: Record<Kind, [string, string]> = {
   hide: ["Hide button", "Hide the overlay until restored by shortcut or tray."],
 };
 
-type Props = {
+type Props = WidgetProps & {
   panel: Panel;
   doc: Layout;
-  space: Space;
   commit: (next: Layout) => void;
-  change: (patch: Partial<Space>) => void;
-  close: () => void;
   shortcuts: () => void;
   add: (kind: Kind) => void;
-  toggle: (id: string) => void;
 };
 
 function Workspaces({ doc, space, commit, change }: Props) {
@@ -171,39 +168,12 @@ function Workspaces({ doc, space, commit, change }: Props) {
 }
 
 export function Commands(props: Props) {
-  const { panel, space, add, close, toggle, change, shortcuts } = props;
+  const { panel, space, add, close, change, shortcuts } = props;
   switch (panel) {
     case "spaces":
       return <Workspaces {...props} />;
     case "widgets":
-      return (
-        <>
-          <h3>Widgets</h3>
-          {!space.cards.length && (
-            <p>Choose Edit → Add widget to get started.</p>
-          )}
-          {space.cards.map((c) => (
-            <label key={c.id}>
-              <input
-                type="checkbox"
-                checked={!c.hidden}
-                onChange={() => toggle(c.id)}
-              />
-              <Icon name={c.kind ?? "note"} />
-              <span>
-                {c.title || "Untitled"}
-                <small>
-                  {widgets[c.kind ?? "note"][0]} ·{" "}
-                  {c.hidden ? "Hidden" : "Visible"}
-                </small>
-              </span>
-              <span className="end">
-                <Icon name={c.hidden ? "off" : "eye"} />
-              </span>
-            </label>
-          ))}
-        </>
-      );
+      return <Widgets {...props} catalog={widgets} />;
     case "add":
       return (
         <>

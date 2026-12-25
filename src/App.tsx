@@ -1,8 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { snap } from "./geometry";
+import { useLayoutHistory } from "./useLayoutHistory";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   canDrag,
+  withoutCard,
   type DragSource,
   cardVisible,
   createSpace,
@@ -28,6 +37,7 @@ import { Visibility, WidgetFrame } from "./WidgetFrame";
 import { Icon } from "./Icon";
 import { Web } from "./Web";
 import { Clock, MarkdownNote } from "./Notes";
+import type { SessionState } from "./Shell";
 const Shell = lazy(() => import("./Shell"));
 
 const win = getCurrentWindow();
@@ -144,6 +154,19 @@ function Workspace({
     }
   }
   const [doc, setDoc] = useState(initial);
+  const [live, setLive] = useState(new Map<string, SessionState>());
+  const onLive = useCallback(
+    (id: string, state?: SessionState) =>
+      setLive((existing) => {
+        const next = new Map(existing);
+        if (state) next.set(id, state);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  const [guides, setGuides] = useState<Partial<Point>>({});
+  const wheel = useRef({ time: -Infinity });
   const [status, setStatus] = useState("");
   const [panel, open] = useState<Panel | null>(null);
   const [maximized, maximize] = useState<string | null>(null);
@@ -156,13 +179,27 @@ function Workspace({
     active = editing || mode === "Interactive";
   const space = doc.spaces.find((s) => s.id === doc.active)!;
   const { view, cards } = space;
-  const change = (delta: Partial<Space>) =>
+  const patch = (delta: Partial<Space>) =>
     setDoc((d) => ({
       ...d,
       spaces: d.spaces.map((s) => (s.id === space.id ? { ...s, ...delta } : s)),
     }));
-  const update = (id: string, delta: Partial<Card>) =>
-    change({ cards: cards.map((c) => (c.id === id ? { ...c, ...delta } : c)) });
+  const { change, undo, redo, slider, forget } = useLayoutHistory(
+    space,
+    patch,
+    live,
+    drag,
+    editing && !panel,
+    () => {
+      maximize(null);
+      confirmRemove("");
+      open(null);
+    },
+  );
+  const update = (id: string, delta: Partial<Card>) => {
+    const apply = "text" in delta || "title" in delta ? patch : change;
+    apply({ cards: cards.map((c) => (c.id === id ? { ...c, ...delta } : c)) });
+  };
   const full = mode === "Interactive" ? maximized : null;
   const visible = (s: Space, c: Card) =>
     s === space && cardVisible(c, mode) && (!full || full === c.id);
@@ -175,8 +212,12 @@ function Workspace({
   };
   const frame = () => fit(cards, innerWidth, innerHeight);
   const fitAll = () => change({ view: frame() });
-  const adjust = (factor: number, x = innerWidth / 2, y = innerHeight / 2) =>
-    change({ view: zoom(view, x, y, view.z * factor) });
+  const adjust = (
+    factor: number,
+    x = innerWidth / 2,
+    y = innerHeight / 2,
+    batch?: object,
+  ) => change({ view: zoom(view, x, y, view.z * factor) }, batch);
   const save = useRef(0);
   useEffect(() => {
     if (doc === initial) return;
@@ -202,6 +243,8 @@ function Workspace({
   }, [doc, initial]);
   useLayoutEffect(() => {
     drag.current = null;
+    slider.current = undefined;
+    setGuides({});
     confirmRemove("");
     open(null);
     maximize(null);
@@ -245,7 +288,12 @@ function Workspace({
       const { x, y, width, height } = el.getBoundingClientRect();
       return [x, y, width, height];
     });
-    invoke("hit_regions", { rects }).catch(() => void release());
+    // With only the toolbar visible, match its rounded outline in Windows too.
+    const cornerRadius =
+      rects.length === 1 && nav.current
+        ? parseFloat(getComputedStyle(nav.current).borderTopLeftRadius)
+        : null;
+    invoke("hit_regions", { rects, cornerRadius }).catch(() => void release());
   }, [
     mode,
     position,
@@ -280,7 +328,7 @@ function Workspace({
       pendingClick,
       view,
     };
-    if (card && !pendingClick)
+    if (card && !pendingClick && cards[cards.length - 1] !== card)
       change({ cards: [...cards.filter((c) => c !== card), card] });
   }
   function move(e: React.PointerEvent) {
@@ -299,26 +347,47 @@ function Workspace({
       if (Math.hypot(dx, dy) < 5) return;
       g.pendingClick = false;
       e.currentTarget.setPointerCapture(e.pointerId);
-      const moved = { ...c, x: c.x + dx / view.z, y: c.y + dy / view.z };
-      change({ cards: [...cards.filter((card) => card.id !== c.id), moved] });
-      return;
     }
-    if (!c) change({ view: { ...g.view, x: g.view.x + dx, y: g.view.y + dy } });
-    else
-      update(
-        c.id,
-        g.source === "resize"
-          ? {
-              w: Math.max(minimum(c.kind).w, c.w + dx / view.z),
-              h: Math.max(minimum(c.kind).h, c.h + dy / view.z),
-            }
-          : { x: c.x + dx / view.z, y: c.y + dy / view.z },
-      );
+    if (!c)
+      return change({
+        view: { ...g.view, x: g.view.x + dx, y: g.view.y + dy },
+      });
+    const resizing = g.source === "resize";
+    const min = minimum(c.kind);
+    const rect = resizing
+      ? {
+          x: c.x,
+          y: c.y,
+          w: Math.max(min.w, c.w + dx / view.z),
+          h: Math.max(min.h, c.h + dy / view.z),
+        }
+      : { x: c.x + dx / view.z, y: c.y + dy / view.z, w: c.w, h: c.h };
+    const others = cards.filter((card) => card.id !== c.id);
+    const result = e.altKey
+      ? { rect, guides: {} }
+      : snap(
+          rect,
+          others.filter((card) => cardVisible(card, mode)),
+          view,
+          innerWidth,
+          innerHeight,
+          resizing,
+          min,
+        );
+    setGuides(result.guides);
+    change({
+      cards: [
+        ...others,
+        { ...cards.find((card) => card.id === c.id)!, ...result.rect },
+      ],
+    });
   }
   const end = (e: React.PointerEvent) => {
+    slider.current = undefined;
     const g = drag.current;
     if (g && g.pointer === e.pointerId) {
       drag.current = null;
+      setGuides({});
       if (!g.pendingClick) setDoc((d) => ({ ...d }));
     }
   };
@@ -356,6 +425,10 @@ function Workspace({
     <main
       data-theme={space.theme}
       className={`${editing ? "editing" : ""} ${active && focused ? "focused" : ""}`}
+      onPointerDownCapture={(e) => {
+        if ((e.target as Element).matches("footer input[type=range]"))
+          slider.current = {};
+      }}
       onPointerMove={move}
       onPointerUp={end}
       onPointerCancel={end}
@@ -367,8 +440,17 @@ function Workspace({
         className="backdrop"
         onPointerDown={(e) => begin(e, "canvas")}
         onWheel={(e) => {
-          if (editing)
-            adjust(Math.exp(-e.deltaY * 0.001), e.clientX, e.clientY);
+          if (editing) {
+            if (e.timeStamp - wheel.current.time > 250)
+              wheel.current = { time: e.timeStamp };
+            wheel.current.time = e.timeStamp;
+            adjust(
+              Math.exp(-e.deltaY * 0.001),
+              e.clientX,
+              e.clientY,
+              wheel.current,
+            );
+          }
         }}
         style={{
           backgroundPosition: `${view.x}px ${view.y}px`,
@@ -393,6 +475,7 @@ function Workspace({
                 isAction(c.kind) ? undefined : (c.frame ?? "Standard")
               }
               data-muted={editing && c.hidden}
+              data-locked={c.locked}
               className={full === c.id ? "full" : undefined}
               aria-label={c.title || "Untitled"}
               data-kind={c.kind ?? "note"}
@@ -445,19 +528,21 @@ function Workspace({
                         }
                         onClick={() =>
                           remove === c.id
-                            ? change({ cards: cards.filter((a) => a !== c) })
+                            ? change(withoutCard(space, c.id))
                             : confirmRemove(c.id)
                         }
                       >
                         <Icon name={remove === c.id ? "check" : "close"} />
                       </button>
-                      <button
-                        className="resize"
-                        aria-label="Resize"
-                        onPointerDown={(e) => begin(e, "resize", c)}
-                      >
-                        <Icon name="resize" />
-                      </button>
+                      {!c.locked && (
+                        <button
+                          className="resize"
+                          aria-label="Resize"
+                          onPointerDown={(e) => begin(e, "resize", c)}
+                        >
+                          <Icon name="resize" />
+                        </button>
+                      )}
                     </>
                   )}
                 </>
@@ -473,7 +558,7 @@ function Workspace({
                   maximize={() => maximize(full ? null : c.id)}
                   remove={() =>
                     remove === c.id
-                      ? change({ cards: cards.filter((a) => a !== c) })
+                      ? change(withoutCard(space, c.id))
                       : confirmRemove(c.id)
                   }
                   back={() =>
@@ -485,6 +570,8 @@ function Workspace({
                   ) : c.kind === "terminal" ? (
                     <Suspense fallback={<small>Loading terminal…</small>}>
                       <Shell
+                        id={c.id}
+                        onLive={onLive}
                         zoom={full === c.id ? 1 : s.view.z}
                         interactive={interactive(s, c)}
                       />
@@ -533,8 +620,25 @@ function Workspace({
           ))}
         </section>
       ))}
+      {guides.x !== undefined && (
+        <div
+          className="guide"
+          style={{ left: guides.x, top: 0, width: 1, height: "100%" }}
+        />
+      )}
+      {guides.y !== undefined && (
+        <div
+          className="guide"
+          style={{ top: guides.y, left: 0, height: 1, width: "100%" }}
+        />
+      )}
       {active && (
         <Toolbar
+          live={live}
+          full={full}
+          maximize={maximize}
+          undo={undo}
+          redo={redo}
           key={mode}
           nav={nav}
           panel={panel}
@@ -555,6 +659,7 @@ function Workspace({
           toggle={toggle}
           commit={(next) => {
             maximize(null);
+            if (!next.spaces.some((s) => s.id === space.id)) forget(space.id);
             setDoc(next);
             open(null);
           }}

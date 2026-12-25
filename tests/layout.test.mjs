@@ -1,6 +1,118 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as layout from "../src/layout.ts";
+import { snap } from "../src/geometry.ts";
+import { emptyHistory, record, travel } from "../src/history.ts";
+
+test("presets change only visibility; group toggles leave nonmembers alone", () => {
+  const cards = [
+    layout.note(30, 20, 1),
+    { ...layout.note(40, 55, 2), kind: "terminal", locked: true, hidden: true },
+    layout.note(-5, 2, 3),
+  ];
+  const trading = layout.visibility(cards, [cards[1].id], "only");
+  assert.deepEqual(
+    trading,
+    cards.map((c, i) => ({ ...c, hidden: i !== 1 })),
+  );
+  const group = layout.visibility(trading, [cards[0].id], "show");
+  assert.equal(group[1], trading[1]);
+  assert.equal(group[2], trading[2]);
+  assert.deepEqual(layout.visibility(group, [cards[0].id], "hide"), trading);
+  assert.deepEqual(
+    layout.visibility(group, [], "only").map((c) => c.hidden),
+    [true, true, true],
+  );
+});
+
+test("selection membership is local, remapped on workspace copy and pruned on removal", () => {
+  const space = layout.createSpace("Game");
+  const id = space.cards[0].id;
+  space.groups = [{ name: "Tools", ids: [id] }];
+  space.presets = [{ name: "Mapping", ids: [id] }];
+  const copy = layout.duplicateSpace(space, [space]);
+  for (const key of ["groups", "presets"]) {
+    assert.deepEqual(copy[key][0].ids, [copy.cards[0].id]);
+    assert.deepEqual(layout.withoutCard(space, id)[key][0].ids, []);
+  }
+  const doc = { version: 1, active: space.id, spaces: [space, copy] };
+  assert.deepEqual(layout.decode(JSON.stringify(doc)), doc);
+  copy.groups[0].ids = [id];
+  assert.throws(() => layout.decode(JSON.stringify(doc)));
+  doc.spaces = [space];
+  space.groups.push({ name: "tools", ids: [] });
+  assert.throws(() => layout.decode(JSON.stringify(doc)));
+});
+
+test("snap uses screen tolerance, canvas gaps, and resize minimums; locks prevent geometry gestures", () => {
+  const view = { x: 10, y: 30, z: 2 };
+  const rect = { x: 313, y: 98, w: 240, h: 150 };
+  const n = { x: 50, y: 100, w: 250, h: 200 };
+  const min = layout.minimum();
+  assert.deepEqual(snap(rect, [n], view, 1600, 900, false, min), {
+    rect: { ...rect, x: 312, y: 100 },
+    guides: { x: 634, y: 230 },
+  });
+  assert.equal(
+    snap({ ...rect, x: 316 }, [n], view, 1600, 900, false, min).rect.x,
+    316,
+  );
+  assert.equal(
+    snap({ ...rect, x: -3 }, [], view, 1600, 900, false, min).rect.x,
+    -5,
+  );
+  assert.equal(
+    snap({ ...rect, x: 50, w: 248 }, [n], view, 1600, 900, true, min).rect.w,
+    250,
+  );
+  assert.equal(
+    snap({ ...rect, x: 50 }, [{ ...n, w: 238 }], view, 1600, 900, true, min)
+      .rect.w,
+    240,
+  );
+  for (const source of ["header", "resize", "grip", "action"])
+    for (const mode of ["Interactive", "Editing"])
+      assert.equal(layout.canDrag(mode, source, { locked: true }), false);
+});
+
+test("a gesture is one undo step, preserving latest text, camera and stacking through redo", () => {
+  const space = layout.createSpace("Play");
+  const [a] = space.cards,
+    b = layout.note(1, 1, 2);
+  space.cards.push(b);
+  const gesture = {};
+  const history = record(emptyHistory, space, gesture);
+  const moved = {
+    ...space,
+    view: { x: 30, y: 50, z: 1.2 },
+    cards: [b, { ...a, x: 400, text: "recent" }],
+  };
+  assert.equal(record(history, moved, gesture), history);
+  const undo = travel(history, "undo", moved, new Set());
+  assert.deepEqual(undo.space.cards, [{ ...a, text: "recent" }, b]);
+  assert.deepEqual(undo.space.view, space.view);
+  assert.equal(undo.history.undo.length, 0);
+  const redo = travel(undo.history, "redo", undo.space, new Set());
+  assert.deepEqual(redo.space.cards, moved.cards);
+  assert.deepEqual(redo.space.view, moved.view);
+  assert.equal(record(undo.history, undo.space).redo.length, 0);
+});
+
+test("undo cannot discard a live shell; stopped terminal cards can be restored", () => {
+  const space = layout.createSpace("Play");
+  const terminal = { ...layout.note(1, 1, 2), kind: "terminal" };
+  const added = { ...space, cards: [...space.cards, terminal] };
+  const history = record(emptyHistory, space);
+  assert.equal(
+    travel(history, "undo", added, new Set([terminal.id])),
+    undefined,
+  );
+  const undo = travel(history, "undo", added, new Set());
+  assert.deepEqual(
+    travel(undo.history, "redo", undo.space, new Set()).space.cards,
+    added.cards,
+  );
+});
 
 test("versioned workspace survives a round trip; invalid layouts are refused", () => {
   const space = layout.createSpace("Gaming");
@@ -30,7 +142,10 @@ test("hidden widgets survive reload and only appear in Edit", () => {
   const space = layout.createSpace("Main");
   const card = layout.note(10, 20, 1);
   space.cards = [card];
-  const load = () => layout.decode(JSON.stringify({ version: 1, active: space.id, spaces: [space] }));
+  const load = () =>
+    layout.decode(
+      JSON.stringify({ version: 1, active: space.id, spaces: [space] }),
+    );
   card.hidden = "false";
   assert.throws(load);
   card.hidden = true;
@@ -46,7 +161,8 @@ test("hidden widgets survive reload and only appear in Edit", () => {
 
 test("frames round-trip without changing legacy layouts", () => {
   const s = layout.createSpace("Main");
-  const load = () => layout.decode(JSON.stringify({version:1, active:s.id, spaces:[s]}));
+  const load = () =>
+    layout.decode(JSON.stringify({ version: 1, active: s.id, spaces: [s] }));
   for (const frame of ["Standard", "Compact", "Borderless"]) {
     s.cards[0].frame = frame;
     assert.equal(load().spaces[0].cards[0].frame, frame);
@@ -58,8 +174,10 @@ test("frames round-trip without changing legacy layouts", () => {
 test("only Standard content widgets can resize outside Edit", () => {
   for (const kind of [undefined, ...layout.kinds]) {
     for (const frame of [undefined, "Standard", "Compact", "Borderless"]) {
-      const card = {...layout.note(0,0,1), kind, frame};
-      const standard = !["hide", "interaction"].includes(kind) && (!frame || frame === "Standard");
+      const card = { ...layout.note(0, 0, 1), kind, frame };
+      const standard =
+        !["hide", "interaction"].includes(kind) &&
+        (!frame || frame === "Standard");
       assert.equal(layout.canDrag("Interactive", "resize", card), standard);
       assert.equal(layout.canDrag("Editing", "resize", card), true);
       assert.equal(layout.canDrag("Passive", "resize", card), false);
@@ -77,13 +195,20 @@ test("duplicating a workspace keeps content and frame preferences but not sessio
   assert.notEqual(copy.cards[0].id, s.cards[0].id);
   assert.equal(copy.cards[0].frame, "Compact");
   assert.equal(copy.name, "PoE 2 copy");
-  assert.equal(layout.duplicateSpace(s,[s,copy]).name, "PoE 2 copy 2");
-  assert.doesNotThrow(()=>layout.decode(JSON.stringify({version:1,active:copy.id,spaces:[s,copy]})));
+  assert.equal(layout.duplicateSpace(s, [s, copy]).name, "PoE 2 copy 2");
+  assert.doesNotThrow(() =>
+    layout.decode(
+      JSON.stringify({ version: 1, active: copy.id, spaces: [s, copy] }),
+    ),
+  );
 });
 
 test("Interactive allows grips and whole action buttons; Edit keeps all gestures", () => {
   for (const source of ["grip", "action", "header", "resize", "canvas"]) {
-    assert.equal(layout.canDrag("Interactive", source), ["grip", "action"].includes(source));
+    assert.equal(
+      layout.canDrag("Interactive", source),
+      ["grip", "action"].includes(source),
+    );
     assert.equal(layout.canDrag("Editing", source), true);
     assert.equal(layout.canDrag("Passive", source), false);
     assert.equal(layout.canDrag("Hidden", source), false);

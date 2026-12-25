@@ -1,6 +1,8 @@
 const paths = {
   resize: "M5 20L20 5M12 20l8-8M19 20l1-1",
   close: "M6 6l12 12M6 18L18 6",
+  lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
+  unlock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0M12 14v3",
   stack: "M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4",
   note: "M4 3h16v12l-5 6H4zM15 21v-6h5M8 8h8M8 12h4",
   markdown: "M3 5h18v14H3zM6 15V9l3 3 3-3v6M17 9v6m-2-2 2 2 2-2",
