@@ -44,6 +44,43 @@ test("hidden widgets survive reload and only appear in Edit", () => {
   }
 });
 
+test("frames round-trip without changing legacy layouts", () => {
+  const s = layout.createSpace("Main");
+  const load = () => layout.decode(JSON.stringify({version:1, active:s.id, spaces:[s]}));
+  for (const frame of ["Standard", "Compact", "Borderless"]) {
+    s.cards[0].frame = frame;
+    assert.equal(load().spaces[0].cards[0].frame, frame);
+  }
+  s.cards[0].frame = "Window";
+  assert.throws(load);
+});
+
+test("only Standard content widgets can resize outside Edit", () => {
+  for (const kind of [undefined, ...layout.kinds]) {
+    for (const frame of [undefined, "Standard", "Compact", "Borderless"]) {
+      const card = {...layout.note(0,0,1), kind, frame};
+      const standard = !["hide", "interaction"].includes(kind) && (!frame || frame === "Standard");
+      assert.equal(layout.canDrag("Interactive", "resize", card), standard);
+      assert.equal(layout.canDrag("Editing", "resize", card), true);
+      assert.equal(layout.canDrag("Passive", "resize", card), false);
+      assert.equal(layout.canDrag("Hidden", "resize", card), false);
+    }
+  }
+});
+
+test("duplicating a workspace keeps content and frame preferences but not session IDs", () => {
+  const s = layout.createSpace("PoE 2");
+  s.cards[0].frame = "Compact";
+  s.cards[0].kind = "terminal";
+  const copy = layout.duplicateSpace(s, [s]);
+  assert.notEqual(copy.id, s.id);
+  assert.notEqual(copy.cards[0].id, s.cards[0].id);
+  assert.equal(copy.cards[0].frame, "Compact");
+  assert.equal(copy.name, "PoE 2 copy");
+  assert.equal(layout.duplicateSpace(s,[s,copy]).name, "PoE 2 copy 2");
+  assert.doesNotThrow(()=>layout.decode(JSON.stringify({version:1,active:copy.id,spaces:[s,copy]})));
+});
+
 test("Interactive allows grips and whole action buttons; Edit keeps all gestures", () => {
   for (const source of ["grip", "action", "header", "resize", "canvas"]) {
     assert.equal(layout.canDrag("Interactive", source), ["grip", "action"].includes(source));
