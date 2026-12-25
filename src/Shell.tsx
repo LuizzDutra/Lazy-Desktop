@@ -275,7 +275,11 @@ export default function Shell({
       void invoke("term_stop", { id }).catch((e) => report(String(e)));
   }
   return (
-    <div className="shell" inert={!interactive}>
+    <div
+      className="shell"
+      data-live={status === "starting" || status === "running"}
+      inert={!interactive}
+    >
       <div className="shell-tools">
         <span>
           {status === "ended"

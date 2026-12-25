@@ -29,8 +29,18 @@ test("profiles, live terminal preferences, search and background output", async 
     b = createSpace("Other");
   a.cards = [
     { ...note(80, 160, 1), kind: "terminal", title: "Shell", w: 820, h: 540 },
+    { ...note(950, 160, 2), title: "Scratchpad" },
   ];
   a.view = { x: 0, y: 0, z: 0.9 };
+  b.cards = [
+    { ...note(40, 140, 1), kind: "markdown", title: "Guide", text: "Hello" },
+    {
+      ...note(560, 140, 2),
+      kind: "web",
+      title: "Reference",
+      text: "https://example.org/",
+    },
+  ];
   await page.addInitScript(
     (doc) => {
       window.stats = {
@@ -49,12 +59,25 @@ test("profiles, live terminal preferences, search and background output", async 
         },
       });
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+      const events = new Map();
+      window.changeMode = (payload) => events.get("mode")({ payload });
+      window.focusPage = () =>
+        events.get("page-focused")({ payload: doc.spaces[1].cards[1].id });
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: "main" } },
-        transformCallback: () => 1,
+        transformCallback: (callback) => callback,
         unregisterCallback() {},
         async invoke(cmd, args) {
           switch (cmd) {
+            case "plugin:event|listen":
+              events.set(args.event, args.handler);
+              return 1;
+            case "passive":
+              window.changeMode("Passive");
+              break;
+            case "toggle_visibility":
+              window.changeMode("Hidden");
+              break;
             case "current_mode":
               return "Interactive";
             case "shortcuts":
@@ -63,6 +86,9 @@ test("profiles, live terminal preferences, search and background output", async 
               return sessionStorage.layout || JSON.stringify(doc);
             case "save_layout":
               sessionStorage.layout = args.document;
+              break;
+            case "web_focus":
+              stats.focusedPage = args.id;
               break;
             case "term_shells":
               return ["cmd"];
@@ -147,9 +173,49 @@ test("profiles, live terminal preferences, search and background output", async 
   await page.waitForFunction(() =>
     stats.input.join("").includes("hellopasted"),
   );
+  // Release/Hide buttons take focus themselves. Re-entering should restore
+  // the last visible editor without a click or a second terminal launch.
+  for (const action of ["Release", "Hide"]) {
+    await button(action).click();
+    await page.locator("nav").waitFor({ state: "detached" });
+    if (action === "Hide") {
+      await page.evaluate(() => window.changeMode("Passive"));
+      await page.locator(".shell:visible").waitFor();
+      assert.equal(await page.locator(".xterm textarea:focus").count(), 0);
+    }
+    await page.evaluate(() => window.changeMode("Interactive"));
+    await page.locator(".xterm textarea:focus").waitFor({ state: "attached" });
+    await page.keyboard.type(action);
+    await page.waitForFunction(
+      (text) => stats.input.join("").endsWith(text),
+      action,
+    );
+  }
+  const noteInput = page.getByRole("textbox", { name: "Scratchpad" });
+  await noteInput.fill("note");
+  await page.keyboard.press("Escape");
+  await page.locator("nav").waitFor({ state: "detached" });
+  await page.evaluate(() => window.changeMode("Interactive"));
+  await button("Release").waitFor();
+  await page.keyboard.type("!");
+  assert.equal(await noteInput.inputValue(), "note!");
   await button("Project").click();
   await page.locator("aside button").filter({ hasText: "Other" }).click();
   await button("Other").waitFor();
+  await page.getByTitle("Edit Markdown source").click();
+  const editor = page.getByLabel("Markdown source");
+  await editor.press("End");
+  await button("Hide").click();
+  await page.locator("nav").waitFor({ state: "detached" });
+  await page.evaluate(() => window.changeMode("Interactive"));
+  await editor.waitFor();
+  await page.keyboard.type("!");
+  assert.equal(await editor.inputValue(), "Hello!");
+  await page.evaluate(() => window.focusPage());
+  await button("Release").click();
+  await page.locator("nav").waitFor({ state: "detached" });
+  await page.evaluate(() => window.changeMode("Interactive"));
+  await page.waitForFunction((id) => stats.focusedPage === id, b.cards[1].id);
   await page.evaluate(() => output("background\r\n"));
   await button("Other").click();
   await page.getByText("1 live · 1 unread").waitFor();
@@ -158,7 +224,10 @@ test("profiles, live terminal preferences, search and background output", async 
   await page.locator(".shell-host").click();
   await page.keyboard.type("back");
   await page.waitForFunction(() => stats.input.join("").endsWith("back"));
-  const grip = await button("Resize").boundingBox();
+  const grip = await page
+    .locator("article[data-kind=terminal]")
+    .getByRole("button", { name: "Resize" })
+    .boundingBox();
   await page.mouse.move(grip.x + 5, grip.y + 5);
   await page.mouse.down();
   await page.mouse.move(grip.x + 120, grip.y + 60, { steps: 6 });
@@ -170,7 +239,15 @@ test("profiles, live terminal preferences, search and background output", async 
   );
   assert.equal(stats.stops, 0);
   assert.ok(stats.resizes > 0);
-  await button("Hide widget").click();
+  await page
+    .locator("article[data-kind=terminal]")
+    .getByRole("button", { name: "Hide widget" })
+    .click();
+  await button("Release").click();
+  await page.locator("nav").waitFor({ state: "detached" });
+  await page.evaluate(() => window.changeMode("Interactive"));
+  await button("Release").waitFor();
+  assert.equal(await page.locator(".xterm textarea:focus").count(), 0);
   await page.evaluate(() => {
     output("last line\r\n");
     output("");

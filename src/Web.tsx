@@ -20,6 +20,22 @@ function sync(
     }
   });
 }
+// Placement is scheduled by the child layout effect. Wait for its IPC before
+// focusing a WebView that may still be hidden from the previous mode.
+export function restorePageFocus(id: string, current: () => boolean) {
+  let cancelled = false;
+  const frame = requestAnimationFrame(() => {
+    queue = queue.then(async () => {
+      if (!cancelled && current()) {
+        await invoke("web_focus", { id }).catch(console.error);
+      }
+    });
+  });
+  return () => {
+    cancelled = true;
+    cancelAnimationFrame(frame);
+  };
+}
 function geometry(slot: HTMLElement) {
   const area = slot.getBoundingClientRect();
   if (
