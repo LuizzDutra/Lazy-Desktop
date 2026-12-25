@@ -1,5 +1,7 @@
 # Lazy Desktop
 
+<img src="assets/icons/lazy-lua.svg" alt="Lazy Desktop" width="140" align="right">
+
 A Windows-first, click-through workspace for notes, Markdown, clocks and local terminals over games and other applications. It uses React and TypeScript on a transparent Tauri 2 window, without game hooks, process inspection or input automation.
 
 ## Build on Windows
@@ -54,6 +56,7 @@ The canvas uses pointer capture and a shared CSS transform rather than React Flo
 
 - `src/` — React canvas, widgets, layout validation and styling.
 - `src-tauri/` — Rust application, Windows integration, storage and Tauri configuration.
+- `assets/icons/` — SVG artwork shown in this README and kept for future app icons.
 - `tests/` — frontend layout tests. Rust tests live alongside the native modules.
 - `scripts/` — Windows measurement tools. See [testing and performance](docs/testing.md).
 - `spikes/` — optional, Git-ignored experiments. The application builds without this directory. Give each runnable experiment its own Tauri identifier so it cannot take over the main instance or change your saved workspace.
