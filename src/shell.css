@@ -13,7 +13,7 @@
   align-items: center;
   gap: 4px;
   padding: 5px 10px;
-  font: 12px Consolas;
+  font: 12px Consolas, monospace;
   color: var(--accent);
 }
 .shell-tools span {
@@ -25,6 +25,23 @@
 .shell-tools button {
   padding: 3px 7px;
   font-size: 12px;
+}
+.shell-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+  max-height: 50%;
+  overflow: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.shell-settings label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.shell-settings input {
+  user-select: text;
 }
 .shell-viewport {
   flex: 1;

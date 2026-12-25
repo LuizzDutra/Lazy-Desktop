@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { terminalViewport } from "./layout";
+import {
+  shellNames,
+  terminalDefaults,
+  terminalViewport,
+  type TerminalSettings,
+} from "./layout";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -11,6 +16,7 @@ type Session = {
   id?: number;
   disposed: boolean;
   observer?: ResizeObserver;
+  refit?: () => void;
 };
 function dispose(session: Session) {
   session.disposed = true;
@@ -24,13 +30,19 @@ export default function Shell({
   zoom,
   id,
   onLive,
+  settings = terminalDefaults,
+  onSettings,
 }: {
+  settings?: TerminalSettings;
+  onSettings: (settings: TerminalSettings) => void;
   id: string;
   onLive: (id: string, state?: SessionState) => void;
   interactive: boolean;
   zoom: number;
 }) {
-  const { scale, size, fontSize } = terminalViewport(zoom);
+  const { scale, size, fontSize } = terminalViewport(zoom, settings.fontSize);
+  const [configuring, configure] = useState(false);
+  const [shells, setShells] = useState<string[]>([]);
   const host = useRef<HTMLDivElement>(null);
   const current = useRef<Session | null>(null);
   const [status, setStatus] = useState<
@@ -51,15 +63,22 @@ export default function Shell({
   );
   useEffect(() => {
     setConfirm(false);
-    if (!interactive) current.current?.terminal.blur();
+    if (!interactive) {
+      configure(false);
+      current.current?.terminal.blur();
+    }
   }, [interactive]);
   useLayoutEffect(() => {
     const session = current.current;
-    if (session) session.terminal.options.fontSize = fontSize;
+    if (session) {
+      session.terminal.options.fontSize = fontSize;
+      session.refit?.();
+    }
   }, [fontSize]);
   async function start() {
     if (!host.current || !interactive) return;
     if (current.current) dispose(current.current);
+    configure(false);
     setStatus("starting");
     report("");
     const terminal = new Terminal({
@@ -87,6 +106,7 @@ export default function Shell({
       )
         fit.fit();
     };
+    session.refit = resize;
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(host.current);
@@ -109,10 +129,15 @@ export default function Shell({
       setConfirm(false);
     };
 
-    terminal.onResize(({ cols, rows }) => {
+    const syncSize = () => {
       if (session.id !== undefined)
-        void invoke("term_resize", { id: session.id, cols, rows }).catch(fail);
-    });
+        void invoke("term_resize", {
+          id: session.id,
+          cols: terminal.cols,
+          rows: terminal.rows,
+        }).catch(fail);
+    };
+    terminal.onResize(syncSize);
     const pending: string[] = [];
     const send = (data: string) => {
       if (session.disposed) return;
@@ -124,9 +149,13 @@ export default function Shell({
     };
     terminal.onData(send);
     try {
+      const { cols, rows } = terminal;
       const id = await invoke<number>("term_start", {
-        cols: terminal.cols,
-        rows: terminal.rows,
+        shell: settings.shell,
+        executable: settings.executable,
+        directory: settings.directory,
+        cols,
+        rows,
         output,
       });
       if (session.disposed) {
@@ -134,6 +163,8 @@ export default function Shell({
         return;
       }
       session.id = id;
+      // Closing settings can resize the grid while the PTY is starting.
+      if (cols !== terminal.cols || rows !== terminal.rows) syncSize();
       pending.forEach(send);
       setStatus("running");
       resize();
@@ -170,8 +201,21 @@ export default function Shell({
               ? "Live · Esc goes to shell"
               : status === "starting"
                 ? "Starting…"
-                : "Local terminal"}
+                : shellNames[settings.shell]}
         </span>
+        <button
+          aria-expanded={configuring}
+          aria-label="Terminal settings"
+          onClick={() => {
+            if (!configuring)
+              void invoke<string[]>("term_shells")
+                .then(setShells)
+                .catch((e) => report(String(e)));
+            configure(!configuring);
+          }}
+        >
+          {configuring ? "Done" : "Settings"}
+        </button>
         {status === "running" ? (
           <>
             <button onClick={stop}>{confirm ? "Confirm stop" : "Stop"}</button>
@@ -188,6 +232,75 @@ export default function Shell({
           </button>
         )}
       </div>
+      {configuring && (
+        <div className="shell-settings">
+          <label>
+            Shell · next start
+            <select
+              value={settings.shell}
+              onChange={(e) =>
+                onSettings({
+                  ...settings,
+                  shell: e.target.value as TerminalSettings["shell"],
+                })
+              }
+            >
+              {Object.entries(shellNames).map(([key, label]) => {
+                const available =
+                  key === "default" || key === "custom" || shells.includes(key);
+                return (
+                  (available || key === settings.shell) && (
+                    <option key={key} value={key} disabled={!available}>
+                      {label}
+                      {!available && " (unavailable)"}
+                    </option>
+                  )
+                );
+              })}
+            </select>
+          </label>
+          {settings.shell === "custom" && (
+            <label>
+              Executable
+              <input
+                spellCheck={false}
+                placeholder="Absolute path, no arguments"
+                value={settings.executable}
+                onChange={(e) =>
+                  onSettings({ ...settings, executable: e.target.value })
+                }
+              />
+            </label>
+          )}
+          <label>
+            Working directory · next start
+            <input
+              spellCheck={false}
+              placeholder={
+                settings.shell === "wsl"
+                  ? "Linux path (default: ~)"
+                  : "Absolute path (default: home)"
+              }
+              value={settings.directory}
+              onChange={(e) =>
+                onSettings({ ...settings, directory: e.target.value })
+              }
+            />
+          </label>
+          <label>
+            Base font · {settings.fontSize} px
+            <input
+              type="range"
+              min={8}
+              max={32}
+              value={settings.fontSize}
+              onChange={(e) =>
+                onSettings({ ...settings, fontSize: e.target.valueAsNumber })
+              }
+            />
+          </label>
+        </div>
+      )}
       {problem && <div role="alert">{problem}</div>}
       <div className="shell-viewport">
         <div

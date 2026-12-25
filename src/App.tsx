@@ -197,7 +197,10 @@ function Workspace({
     },
   );
   const update = (id: string, delta: Partial<Card>) => {
-    const apply = "text" in delta || "title" in delta ? patch : change;
+    const apply =
+      "text" in delta || "title" in delta || "terminal" in delta
+        ? patch
+        : change;
     apply({ cards: cards.map((c) => (c.id === id ? { ...c, ...delta } : c)) });
   };
   const full = mode === "Interactive" ? maximized : null;
@@ -571,6 +574,8 @@ function Workspace({
                     <Suspense fallback={<small>Loading terminal…</small>}>
                       <Shell
                         id={c.id}
+                        settings={c.terminal}
+                        onSettings={(terminal) => update(c.id, { terminal })}
                         onLive={onLive}
                         zoom={full === c.id ? 1 : s.view.z}
                         interactive={interactive(s, c)}

@@ -26,7 +26,38 @@ export const kinds = [
 ] as const;
 export type Kind = (typeof kinds)[number];
 export const frames = ["Standard", "Compact", "Borderless"] as const;
+export const shellNames = {
+  default: "Default shell",
+  powershell: "Windows PowerShell",
+  cmd: "Command Prompt",
+  wsl: "WSL",
+  custom: "Custom executable",
+};
+export type TerminalSettings = {
+  shell: keyof typeof shellNames;
+  executable: string;
+  directory: string;
+  fontSize: number;
+};
+export const terminalDefaults: TerminalSettings = {
+  shell: "default",
+  executable: "",
+  directory: "",
+  fontSize: 14,
+};
+function validTerminal(t: TerminalSettings) {
+  return (
+    t &&
+    Object.keys(shellNames).includes(t.shell) &&
+    typeof t.executable === "string" &&
+    typeof t.directory === "string" &&
+    Number.isInteger(t.fontSize) &&
+    t.fontSize >= 8 &&
+    t.fontSize <= 32
+  );
+}
 export type Card = Rect & {
+  terminal?: TerminalSettings;
   frame?: (typeof frames)[number];
   kind?: Kind;
   hidden?: boolean;
@@ -178,6 +209,7 @@ export function decode(raw: string): Layout {
     typeof id === "string" && id.length > 0 && !ids.has(id) && !!ids.add(id);
   const valid = (c: Card) =>
     unique(c.id) &&
+    (c.terminal === undefined || validTerminal(c.terminal)) &&
     (c.locked === undefined || typeof c.locked === "boolean") &&
     (c.hidden === undefined || typeof c.hidden === "boolean") &&
     (c.kind === undefined || kinds.includes(c.kind)) &&
@@ -239,9 +271,9 @@ export function zoom(view: View, x: number, y: number, target: number): View {
     z,
   };
 }
-export function terminalViewport(z: number) {
+export function terminalViewport(z: number, base = terminalDefaults.fontSize) {
   // xterm hit-tests in untransformed CSS pixels, so scale the grid, not its pixels.
-  return { scale: 1 / z, size: `${100 * z}%`, fontSize: 14 * z };
+  return { scale: 1 / z, size: `${100 * z}%`, fontSize: base * z };
 }
 
 export type DragSource = "canvas" | "header" | "resize" | "grip" | "action";

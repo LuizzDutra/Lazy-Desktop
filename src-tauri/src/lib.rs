@@ -126,6 +126,7 @@ pub fn run() {
             buttons::passive_buttons,
             browser::web_sync,
             browser::web_back,
+            terminal::term_shells,
             terminal::term_start,
             terminal::term_input,
             terminal::term_stop,
