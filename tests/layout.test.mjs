@@ -353,7 +353,11 @@ test("legacy notes load and new widget types are validated", () => {
   s.cards[0].kind = "unsupported";
   assert.throws(read);
 });
-test("web cards accept public HTTPS references, not credentials or other schemes", () => {
+test("web cards accept public HTTPS references and local file URLs", () => {
+  assert.equal(
+    layout.webUrl(" file:///C:/My Docs/index.html?q=1#intro "),
+    "file:///C:/My%20Docs/index.html?q=1#intro",
+  );
   assert.equal(
     layout.webUrl(" docs.python.org/3/ "),
     "https://docs.python.org/3/",
@@ -368,6 +372,9 @@ test("web cards accept public HTTPS references, not credentials or other schemes
     "javascript:alert(1)",
     "data:text/html,x",
     "file:///x",
+    "file://server/share/index.html",
+    "file:////server/share/index.html",
+    "file:relative.html",
     "http://example.org",
     "https://user:pw@example.org",
     "https://tauri.localhost/",

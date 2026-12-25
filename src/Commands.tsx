@@ -19,7 +19,7 @@ const widgets: Record<Kind, [string, string]> = {
   note: ["Note", "Jot down plain text."],
   markdown: ["Markdown", "Write, import or preview a formatted guide."],
   terminal: ["Terminal", "Start a local shell or launch profile."],
-  web: ["Web", "Browse an HTTPS site in an isolated view."],
+  web: ["Web", "Open an HTTPS site or a local file:/// URL."],
   clock: ["Clock", "Show the local time and date."],
   interaction: [
     "Interact / Release button",

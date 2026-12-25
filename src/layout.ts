@@ -183,6 +183,11 @@ export function webUrl(input: string): string | null {
     const url = new URL(
       /^[a-z][\w+.-]*:/i.test(value) ? value : `https://${value}`,
     );
+    if (url.protocol === "file:") {
+      return /^file:\/\/\//i.test(value) && !url.host && /^\/[a-z]:\//i.test(url.pathname)
+        ? url.href
+        : null;
+    }
     if (
       url.protocol !== "https:" ||
       url.username ||

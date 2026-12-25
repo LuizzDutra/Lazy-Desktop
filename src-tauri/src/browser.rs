@@ -154,7 +154,7 @@ fn sync(w: &WebviewWindow, id: String, placement: Option<Placement>) -> Outcome 
         return Ok(());
     };
     if !allowed(&url) {
-        return Err("Only HTTPS domain names without credentials are supported".into());
+        return Err("Use an HTTPS domain without credentials or a local file:/// URL".into());
     }
     let rects = crate::surface::scale_rects(&boxes, w.scale_factor().map_err(err)?);
     let Some(&[x, y, r, b]) = rects.first() else {
@@ -275,6 +275,13 @@ fn allowed(raw: &str) -> bool {
     let Ok(url) = tauri::Url::parse(raw) else {
         return false;
     };
+    if url.scheme() == "file" {
+        return raw
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("file:///"))
+            && url.host().is_none()
+            && matches!(url.path().as_bytes(), [b'/', drive, b':', b'/', ..] if drive.is_ascii_alphabetic());
+    }
     let Some(domain) = url.domain() else {
         return false;
     };
@@ -287,11 +294,15 @@ fn allowed(raw: &str) -> bool {
 }
 
 #[test]
-fn remote_navigation_only() {
+fn allows_https_and_local_files() {
+    assert!(allowed("file:///C:/My%20Docs/index.html?q=1#intro"));
     assert!(allowed("https://www.poe2wiki.net/wiki/Skill"));
     for url in [
         "javascript:alert(1)",
         "file:///x",
+        "file://server/share/index.html",
+        "file:////server/share/index.html",
+        "file:relative.html",
         "https://ipc.localhost/",
         "https://tauri.localhost./",
         "http://example.org/",

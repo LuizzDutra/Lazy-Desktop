@@ -165,7 +165,7 @@ export function Web({
         )}
         <input
           aria-label="Current URL"
-          placeholder="Paste a wiki or documentation URL"
+          placeholder="Enter an HTTPS or file:/// URL"
           spellCheck={false}
           value={draft}
           onChange={(e) => {
@@ -187,7 +187,7 @@ export function Web({
         )}
       </div>
       {invalid && (
-        <small role="alert">Enter an HTTPS URL without credentials.</small>
+        <small role="alert">Use HTTPS without credentials or a local URL like file:///C:/docs/index.html.</small>
       )}
       {src ? (
         <>
