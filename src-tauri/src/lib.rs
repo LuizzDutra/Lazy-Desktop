@@ -176,6 +176,7 @@ pub fn run() {
             current_mode,
             storage::load_layout,
             storage::save_layout,
+            surface::selective_input,
             surface::hit_regions,
             buttons::passive_buttons,
             browser::web_sync,

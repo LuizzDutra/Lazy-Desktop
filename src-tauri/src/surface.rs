@@ -2,8 +2,7 @@
 //!
 //! Placement uses full physical monitor bounds, including the taskbar strip and
 //! monitors with negative origins. Hit regions are supplied by the canvas in CSS
-//! pixels and scaled by the window's current scale factor before reaching the
-//! native window.
+//! pixels. Windows uses physical pixels; GTK input shapes use logical units.
 
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 
@@ -102,6 +101,14 @@ pub fn place(w: &WebviewWindow, primary: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn selective_input() -> bool {
+    #[cfg(target_os = "linux")]
+    return platform::enabled();
+    #[cfg(not(target_os = "linux"))]
+    cfg!(windows)
+}
+
 /// Restricts mouse input to the given CSS-pixel rectangles (`x, y, width,
 /// height`) or restores the full window when `rects` is `None`.
 #[tauri::command]
@@ -109,8 +116,18 @@ pub fn hit_regions(
     window: WebviewWindow,
     rects: Option<Vec<[f64; 4]>>,
     corner_radius: Option<f64>,
+    viewport_width: Option<f64>,
 ) -> Result<(), String> {
-    platform::apply(&window, rects.as_deref(), corner_radius)
+    #[cfg(target_os = "linux")]
+    {
+        let _ = corner_radius;
+        platform::apply(&window, rects.as_deref(), viewport_width)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = viewport_width;
+        platform::apply(&window, rects.as_deref(), corner_radius)
+    }
 }
 
 #[cfg(windows)]
@@ -224,7 +241,11 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+#[path = "x11_input.rs"]
+mod platform;
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     pub fn apply(
         _: &tauri::WebviewWindow,

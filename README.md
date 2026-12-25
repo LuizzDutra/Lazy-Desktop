@@ -18,6 +18,16 @@ GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 ./src-tauri/target/release/lazy
 
 This requires an X display. The renderer override applies only to this launch.
 
+### Experimental X11 input test
+
+Quit any running copy first. Put a harmless test window behind Lazy Desktop: **the canvas is still opaque, but clicks in empty areas can reach the application underneath.**
+
+```sh
+GDK_BACKEND=x11 LAZY_X11_INPUT=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 ./src-tauri/target/release/lazy-desktop
+```
+
+In Interactive mode, try the toolbar, a widget, a popup and a gap. Resize the window and try again. Edit should restore input across the whole canvas; Done should restore the gaps. Close using the title bar and relaunch without `LAZY_X11_INPUT` to return to ordinary window behavior. This experiment requires an actual X11 GDK display with input shapes (including XWayland); native Wayland stays windowed with full input.
+
 ## Build on Windows
 
 Use Node.js 24 with npm, Rust stable MSVC, Visual Studio C++ build tools, the Windows SDK and WebView2. Run these commands from the repository root:

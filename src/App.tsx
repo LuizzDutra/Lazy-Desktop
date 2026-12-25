@@ -178,6 +178,11 @@ function Workspace({
   const [maximized, maximize] = useState<string | null>(null);
   const [remove, confirmRemove] = useState("");
   const [revision, refresh] = useState(0);
+  const [selectiveInput, setSelectiveInput] = useState(!import.meta.env.WINDOWED);
+  useEffect(() => {
+    if (import.meta.env.WINDOWED)
+      void invoke<boolean>("selective_input").then(setSelectiveInput).catch(console.error);
+  }, []);
   const [fitRequest, requestFit] = useState(0);
   const drag = useRef<Gesture | null>(null);
   const saving = useRef(Promise.resolve());
@@ -302,7 +307,12 @@ function Workspace({
     if (fitRequest && innerWidth > 0 && innerHeight > 0) fitAll();
   }, [fitRequest]);
   useLayoutEffect(() => {
-    if (import.meta.env.WINDOWED) return;
+    if (!selectiveInput) return;
+    const failed = (error: unknown) => {
+      if (!import.meta.env.WINDOWED) return void release();
+      console.error("Selective input disabled", error);
+      setSelectiveInput(false);
+    };
     if (mode === "Passive") {
       const bounds = cards
         .filter((c) => cardVisible(c, mode))
@@ -318,7 +328,7 @@ function Workspace({
       }).catch(console.error);
     }
     if (mode !== "Interactive") {
-      void invoke("hit_regions", { rects: null });
+      void invoke("hit_regions", { rects: null }).catch(failed);
       return;
     }
     const rects = Array.from(
@@ -334,8 +344,9 @@ function Workspace({
       rects.length === 1 && nav.current
         ? parseFloat(getComputedStyle(nav.current).borderTopLeftRadius)
         : null;
-    invoke("hit_regions", { rects, cornerRadius }).catch(() => void release());
+    void invoke("hit_regions", { rects, cornerRadius, viewportWidth: innerWidth }).catch(failed);
   }, [
+    selectiveInput,
     mode,
     position,
     panel,
