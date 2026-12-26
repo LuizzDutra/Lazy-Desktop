@@ -106,26 +106,49 @@ pub fn x11_requested() -> bool {
     std::env::var_os("LAZY_X11_INPUT").as_deref() == Some(std::ffi::OsStr::new("1"))
 }
 
-/// None means ordinary window; otherwise report the current X11 pin state.
+/// None means ordinary window. Layer surfaces have no desktop title bar,
+/// even when bounded, so the toolbar must provide a close control.
+#[derive(Clone, serde::Serialize)]
+pub struct OverlayState {
+    pub pinned: bool,
+    pub layer: bool,
+}
+
 #[tauri::command]
-pub fn x11_pin_state(window: WebviewWindow) -> Option<bool> {
+pub fn overlay_state(window: WebviewWindow) -> Option<OverlayState> {
     #[cfg(target_os = "linux")]
-    if platform::enabled() {
+    {
         use gtk::prelude::GtkWindowExt;
-        return window.gtk_window().ok().map(|top| !top.is_decorated());
+        use tauri::Manager;
+        if let Some(layer) = window.try_state::<crate::wayland::Layer>() {
+            return Some(layer.state());
+        }
+        if platform::enabled() {
+            let top = window.gtk_window().ok()?;
+            return Some(OverlayState {
+                pinned: !top.is_decorated(),
+                layer: false,
+            });
+        }
     }
     let _ = window;
     None
 }
 
 #[tauri::command]
-pub fn set_x11_pinned(window: WebviewWindow, pinned: bool) -> Result<(), String> {
+pub fn set_overlay_pinned(window: WebviewWindow, pinned: bool) -> Result<(), String> {
     #[cfg(target_os = "linux")]
-    if x11_requested() && (!pinned || platform::enabled()) {
-        return platform::set_pinned(&window, pinned);
+    {
+        use tauri::Manager;
+        if let Some(layer) = window.try_state::<crate::wayland::Layer>() {
+            return layer.set_pinned(&window, pinned).map_err(|e| e.to_string());
+        }
+        if x11_requested() && (!pinned || platform::enabled()) {
+            return platform::set_pinned(&window, pinned);
+        }
     }
     let _ = (window, pinned);
-    Err("X11 overlay unavailable".into())
+    Err("Overlay unavailable".into())
 }
 
 /// Restricts mouse input to the given CSS-pixel rectangles (`x, y, width,
@@ -267,10 +290,10 @@ mod platform {
 }
 
 #[cfg(target_os = "linux")]
-#[path = "x11_input.rs"]
+#[path = "linux_input.rs"]
 mod platform;
 #[cfg(target_os = "linux")]
-pub(crate) use platform::{apply_pinned, install_x11};
+pub(crate) use platform::{StartupPin, apply_pinned, install_x11};
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod platform {

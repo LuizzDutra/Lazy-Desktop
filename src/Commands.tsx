@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   createSpace,
   deleteWorkspace,
@@ -29,6 +31,8 @@ const widgets: Record<Kind, [string, string]> = {
 };
 
 type Props = WidgetProps & {
+  pinned: boolean | null;
+  layer: boolean;
   panel: Panel;
   doc: Layout;
   commit: (next: Layout) => void;
@@ -218,12 +222,27 @@ export function Commands(props: Props) {
             <Icon name="settings" />
             Global shortcuts
           </button>
+          {props.pinned !== null && (
+            <button
+              aria-pressed={props.pinned}
+              onClick={() => void invoke("set_overlay_pinned", { pinned: !props.pinned }).catch(console.error)}
+            >
+              <Icon name={props.pinned ? "check" : "max"} />
+              Pin to monitor
+            </button>
+          )}
           <hr />
           <h3>About</h3>
           <p>
             Lazy Desktop · Layouts are saved locally. Terminal processes end
             when you quit.
           </p>
+          {props.layer && (
+            <button onClick={() => void getCurrentWindow().close()}>
+              <Icon name="close" />
+              Quit Lazy Desktop
+            </button>
+          )}
         </>
       );
   }

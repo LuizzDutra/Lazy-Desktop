@@ -27,6 +27,8 @@ mod mode;
 mod storage;
 mod surface;
 mod terminal;
+#[cfg(target_os = "linux")]
+mod wayland;
 use mode::{Action, Mode};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -60,7 +62,9 @@ fn apply_windowed(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::
 
 fn apply(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
-    if surface::x11_requested() && surface::apply_pinned(w, mode, action)? {
+    if let Some(layer) = w.try_state::<wayland::Layer>() {
+        return layer.transition(w, mode, action);
+    } else if surface::x11_requested() && surface::apply_pinned(w, mode, action)? {
         return Ok(());
     }
     if WINDOWED {
@@ -110,6 +114,11 @@ fn dispatch(app: &AppHandle, action: Action) {
         };
         let state = handle.state::<Mutex<Mode>>();
         let mut mode = state.lock().unwrap();
+        // User actions (especially recovery) supersede a delayed first frame.
+        #[cfg(target_os = "linux")]
+        if action != Action::Present || *mode != Mode::Hidden {
+            handle.state::<surface::StartupPin>().take();
+        }
         if let Err(e) = apply(&w, &mut mode, action) {
             eprintln!("Overlay failed: {e}");
             if !WINDOWED || *mode == Mode::Hidden {
@@ -137,6 +146,15 @@ fn edit(app: AppHandle) {
     dispatch(&app, Action::Edit)
 }
 #[tauri::command]
+fn request_layer_keyboard(window: WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    if let Some(layer) = window.try_state::<wayland::Layer>() {
+        return layer.request_keyboard(&window);
+    }
+    let _ = window;
+    Ok(())
+}
+#[tauri::command]
 fn current_mode(state: tauri::State<'_, Mutex<Mode>>) -> String {
     format!("{:?}", *state.lock().unwrap())
 }
@@ -147,7 +165,7 @@ pub fn run() {
         let mut context = context;
         // GTK needs an RGBA visual at creation time. The canvas stays opaque
         // until the live GDK display confirms compositing and input support.
-        if surface::x11_requested()
+        if (surface::x11_requested() || wayland::requested())
             && let Some(main) = context
                 .config_mut()
                 .app
@@ -173,8 +191,16 @@ pub fn run() {
         .manage(Mutex::new(Mode::Hidden))
         .setup(|app| {
             #[cfg(target_os = "linux")]
-            if surface::x11_requested() {
-                surface::install_x11(app)?;
+            {
+                app.manage(surface::StartupPin::default());
+                if wayland::requested()
+                    && let Err(error) = wayland::install(app)
+                {
+                    eprintln!("[wayland] Using ordinary window: {error}");
+                }
+                if surface::x11_requested() && app.try_state::<wayland::Layer>().is_none() {
+                    surface::install_x11(app)?;
+                }
             }
             if WINDOWED {
                 let controls = app
@@ -205,10 +231,11 @@ pub fn run() {
             interact,
             edit,
             current_mode,
+            request_layer_keyboard,
             storage::load_layout,
             storage::save_layout,
-            surface::x11_pin_state,
-            surface::set_x11_pinned,
+            surface::overlay_state,
+            surface::set_overlay_pinned,
             surface::hit_regions,
             buttons::passive_buttons,
             browser::web_sync,

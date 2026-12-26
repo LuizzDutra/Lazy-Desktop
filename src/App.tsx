@@ -88,7 +88,7 @@ export default function App() {
     const sync = () => focus(document.hasFocus());
     const escape = (e: KeyboardEvent) => {
       if (
-        (!import.meta.env.WINDOWED || document.querySelector("main[data-pinned]")) &&
+        (!import.meta.env.WINDOWED || document.querySelector("main[data-overlay]")) &&
         e.key === "Escape" &&
         !(e.target instanceof Element && e.target.closest(".xterm"))
       )
@@ -181,12 +181,14 @@ function Workspace({
   const [remove, confirmRemove] = useState("");
   const [revision, refresh] = useState(0);
   const [inputFailed, setInputFailed] = useState(false);
-  const pinState = useNativeValue<boolean | null>(
-    "x11-pinned",
-    import.meta.env.WINDOWED ? "x11_pin_state" : null,
+  const overlay = useNativeValue<{ pinned: boolean; layer: boolean } | null>(
+    "overlay-state",
+    import.meta.env.WINDOWED ? "overlay_state" : null,
     null,
   );
-  const pinned = inputFailed ? null : pinState;
+  const pinned = inputFailed ? null : overlay?.pinned ?? null;
+  const layer = overlay?.layer ?? false;
+  const overlayControls = layer || pinned === true;
   const selectiveInput = !import.meta.env.WINDOWED || pinned !== null;
   const [fitRequest, requestFit] = useState(0);
   const drag = useRef<Gesture | null>(null);
@@ -316,8 +318,9 @@ function Workspace({
     const failed = (error: unknown) => {
       if (!import.meta.env.WINDOWED) return void release();
       console.error("Selective input disabled", error);
+      if (layer) return;
       setInputFailed(true);
-      void invoke("set_x11_pinned", { pinned: false }).catch(console.error);
+      void invoke("set_overlay_pinned", { pinned: false }).catch(console.error);
     };
     if (mode === "Passive") {
       const bounds = cards
@@ -330,7 +333,7 @@ function Workspace({
           h: c.h * view.z,
         }));
       const buttons = targets(bounds, innerWidth, innerHeight);
-      if (pinned) {
+      if (overlayControls) {
         void invoke("hit_regions", {
           rects: buttons.map(([x, y, w, h]) => [x, y, w, h]),
           viewportWidth: innerWidth,
@@ -359,7 +362,7 @@ function Workspace({
         : null;
     void invoke("hit_regions", { rects, cornerRadius, viewportWidth: innerWidth }).catch(failed);
   }, [
-    pinned,
+    overlay,
     selectiveInput,
     mode,
     position,
@@ -489,11 +492,13 @@ function Workspace({
   const problem = status.startsWith("Save failed");
   return (
     <main
-      data-pinned={pinned || undefined}
+      data-overlay={overlayControls || undefined}
       data-windowed={(import.meta.env.WINDOWED && !selectiveInput) || undefined}
       data-theme={space.theme}
       className={`${editing ? "editing" : ""} ${active && focused ? "focused" : ""}`}
       onPointerDownCapture={(e) => {
+        if (layer && active && e.isPrimary && !document.hasFocus())
+          void invoke("request_layer_keyboard").catch(console.error);
         if ((e.target as Element).matches("footer input[type=range]"))
           slider.current = {};
       }}
@@ -573,7 +578,7 @@ function Workspace({
                     className="action-face"
                     onPointerDown={(e) => begin(e, "action", c)}
                     onClick={() => {
-                      if (pinned && mode === "Passive")
+                      if (overlayControls && mode === "Passive")
                         void invoke(c.kind === "hide" ? "toggle_visibility" : "interact");
                       else if (mode === "Interactive")
                         void (c.kind === "hide"
@@ -581,7 +586,7 @@ function Workspace({
                           : release());
                     }}
                   >
-                    {import.meta.env.WINDOWED && !pinned && !editing
+                    {import.meta.env.WINDOWED && !overlayControls && !editing
                       ? "Minimize"
                       : c.kind === "hide"
                         ? "Hide"
@@ -720,6 +725,7 @@ function Workspace({
       {active && (
         <Toolbar
           pinned={pinned}
+          layer={layer}
           live={live}
           full={full}
           maximize={maximize}

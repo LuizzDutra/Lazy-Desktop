@@ -15,7 +15,6 @@ type Props = Omit<
   ComponentProps<typeof Commands>,
   "panel" | "close" | "shortcuts"
 > & {
-  pinned: boolean | null;
   panel: Panel | null;
   open: (panel: Panel | null) => void;
   undo?: () => void;
@@ -32,7 +31,6 @@ type Props = Omit<
 };
 
 export function Toolbar({
-  pinned,
   panel,
   open,
   editing,
@@ -52,8 +50,8 @@ export function Toolbar({
   const grip = useRef<(Point & { id: number }) | null>(null);
   const popup = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const { space } = commands;
-  const minimize = import.meta.env.WINDOWED && !pinned;
+  const { space, pinned, layer } = commands;
+  const minimize = import.meta.env.WINDOWED && !pinned && !layer;
   const close = () => {
     open(null);
     opener.current?.focus();
@@ -232,15 +230,6 @@ export function Toolbar({
             <Icon name={editing ? "check" : "edit"} />
             {editing ? "Done" : "Edit"}
           </button>
-          {pinned !== null && (
-            <button
-              aria-pressed={pinned}
-              title={pinned ? "Restore window" : "Pin workspace across this monitor"}
-              onClick={() => void invoke("set_x11_pinned", { pinned: !pinned }).catch(console.error)}
-            >
-              {pinned ? "Unpin" : "Pin"}
-            </button>
-          )}
           {!editing && !minimize && (
             <button
               aria-label="Hide"

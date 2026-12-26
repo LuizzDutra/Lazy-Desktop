@@ -1,9 +1,31 @@
-//! Opt-in input shaping for the X11 workspace. Synchronous Tauri
+//! X11 window management and shared GTK input shaping. Synchronous Tauri
 //! commands run on the GTK thread; never move GTK objects into async tasks.
 use crate::mode::{Action, Mode};
 use gtk::cairo::{RectangleInt, Region};
 use gtk::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
+
+// Per process, not per frontend mount: resizing, recovery and reloading the
+// webview must never undo an explicit unpin.
+#[derive(Default)]
+pub(crate) struct StartupPin {
+    handled: AtomicBool,
+}
+
+impl StartupPin {
+    pub(crate) fn take(&self) -> bool {
+        !self.handled.swap(true, Ordering::Relaxed)
+    }
+}
+
+fn pin_after_input(window: &tauri::WebviewWindow) {
+    if window.state::<StartupPin>().take()
+        && let Err(error) = super::set_overlay_pinned(window.clone(), true)
+    {
+        eprintln!("Could not pin on startup: {error}");
+    }
+}
 
 pub fn enabled() -> bool {
     super::x11_requested()
@@ -104,7 +126,15 @@ pub fn set_pinned(window: &tauri::WebviewWindow, pinned: bool) -> Result<(), Str
             top.move_(saved.position.0, saved.position.1);
         }
     }
-    window.emit("x11-pinned", pinned).map_err(|e| e.to_string())
+    window
+        .emit(
+            "overlay-state",
+            super::OverlayState {
+                pinned,
+                layer: false,
+            },
+        )
+        .map_err(|e| e.to_string())
 }
 
 // Changing WM_HINTS prevents future focus but does not release an existing
@@ -149,7 +179,7 @@ pub fn apply_pinned(
         return Ok(false);
     }
     if matches!(action, Action::Recover | Action::Present) || !enabled() {
-        if let Err(error) = super::set_x11_pinned(window.clone(), false) {
+        if let Err(error) = set_pinned(window, false) {
             eprintln!("Could not restore window frame: {error}");
         }
         return Ok(false);
@@ -249,8 +279,9 @@ pub fn apply(
         return Ok(());
     }
     let top = window.gtk_window().map_err(|e| e.to_string())?;
+    let layer = window.try_state::<crate::wayland::Layer>();
     let make_region = || -> Result<Option<Region>, String> {
-        if !enabled() {
+        if layer.is_none() && !enabled() {
             return Err("X11 selective input unavailable".into());
         }
         let Some(rects) = rects else { return Ok(None) };
@@ -275,10 +306,32 @@ pub fn apply(
         }
         Ok(region)
     });
+    if let Some(layer) = layer {
+        match &region {
+            Ok(mask) => {
+                top.input_shape_combine_region(mask.as_ref());
+                if !passive && mask.is_some() {
+                    layer.input_ready(true);
+                    pin_after_input(window);
+                }
+            }
+            Err(error) => {
+                eprintln!("[wayland] Releasing input: {error}");
+                top.input_shape_combine_region(Some(&Region::create()));
+                layer.input_ready(false);
+                if layer.state().pinned {
+                    let _ = layer.set_pinned(window, false);
+                }
+            }
+        }
+        // Wayland applies the new input region on the next surface commit.
+        top.queue_draw();
+        return region.map(|_| ());
+    }
     if region.is_err() && !top.is_decorated() {
         // Never turn an invalid shape into a full-monitor input blocker.
         // Keep the previous targets until the WM has restored the window.
-        let _ = super::set_x11_pinned(window.clone(), false);
+        let _ = set_pinned(window, false);
         return region.map(|_| ());
     }
     if passive {
@@ -288,6 +341,9 @@ pub fn apply(
         top.set_accept_focus(matches!(&region, Ok(Some(mask)) if !mask.is_empty()));
     }
     top.input_shape_combine_region(region.as_ref().ok().and_then(Option::as_ref));
+    if !passive && matches!(&region, Ok(Some(_))) {
+        pin_after_input(window);
+    }
     region.map(|_| ())
 }
 
