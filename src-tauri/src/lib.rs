@@ -59,6 +59,10 @@ fn apply_windowed(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::
 }
 
 fn apply(w: &WebviewWindow, mode: &mut Mode, action: Action) -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    if surface::x11_requested() && surface::apply_pinned(w, mode, action)? {
+        return Ok(());
+    }
     if WINDOWED {
         return apply_windowed(w, mode, action);
     }
@@ -125,6 +129,10 @@ fn passive(app: AppHandle) {
     dispatch(&app, Action::Release)
 }
 #[tauri::command]
+fn interact(app: AppHandle) {
+    dispatch(&app, Action::InteractButton)
+}
+#[tauri::command]
 fn edit(app: AppHandle) {
     dispatch(&app, Action::Edit)
 }
@@ -164,6 +172,10 @@ pub fn run() {
         .manage(terminal::Sessions::default())
         .manage(Mutex::new(Mode::Hidden))
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            if surface::x11_requested() {
+                surface::install_x11(app)?;
+            }
             if WINDOWED {
                 let controls = app
                     .handle()
@@ -190,11 +202,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             toggle_visibility,
             passive,
+            interact,
             edit,
             current_mode,
             storage::load_layout,
             storage::save_layout,
-            surface::selective_input,
+            surface::x11_pin_state,
+            surface::set_x11_pinned,
             surface::hit_regions,
             buttons::passive_buttons,
             browser::web_sync,

@@ -1,7 +1,9 @@
-//! Opt-in input shaping for the bounded Linux window. Synchronous Tauri
+//! Opt-in input shaping for the X11 workspace. Synchronous Tauri
 //! commands run on the GTK thread; never move GTK objects into async tasks.
+use crate::mode::{Action, Mode};
 use gtk::cairo::{RectangleInt, Region};
 use gtk::prelude::*;
+use tauri::{Emitter, Manager};
 
 pub fn enabled() -> bool {
     super::x11_requested()
@@ -13,6 +15,190 @@ pub fn enabled() -> bool {
                 && screen.is_composited()
                 && screen.rgba_visual().is_some()
         })
+}
+
+struct WindowedGeometry {
+    position: (i32, i32),
+    size: (i32, i32),
+    minimum: (i32, i32),
+    maximized: bool,
+}
+
+type Restore = std::sync::Mutex<Option<WindowedGeometry>>;
+
+pub fn install_x11(app: &tauri::App) -> tauri::Result<()> {
+    app.manage(Restore::default());
+    if let Some(window) = app.get_webview_window("main") {
+        let top = window.gtk_window()?;
+        if std::env::var_os("LAZY_X11_TRACE").is_some() {
+            top.connect_has_toplevel_focus_notify(|top| {
+                eprintln!("[x11] keyboard focus: {}", top.has_toplevel_focus());
+            });
+        }
+        if enabled() {
+            let weak = top.downgrade();
+            top.display()
+                .default_screen()
+                .connect_monitors_changed(move |_| {
+                    if let Some(top) = weak.upgrade()
+                        && !top.is_decorated()
+                    {
+                        let _ = cover_monitor(&top);
+                    }
+                });
+        }
+    }
+    Ok(())
+}
+
+fn cover_monitor(top: &gtk::ApplicationWindow) -> Result<(), String> {
+    let native = top.window().ok_or("Window is not realized")?;
+    let monitor = native
+        .display()
+        .monitor_at_window(&native)
+        .ok_or("No current monitor")?;
+    // GDK reports logical units, including negative origins. Geometry (not
+    // workarea) includes panels. KWin clamps resize alone to the workarea.
+    let bounds = monitor.geometry();
+    let (width, height) = (bounds.width(), bounds.height());
+    if width <= 0 || height <= 0 {
+        return Err("Invalid monitor bounds".into());
+    }
+    top.set_decorated(false);
+    top.set_keep_above(true);
+    top.set_size_request(width, height);
+    top.move_(bounds.x(), bounds.y());
+    top.resize(width, height);
+    Ok(())
+}
+
+pub fn set_pinned(window: &tauri::WebviewWindow, pinned: bool) -> Result<(), String> {
+    let top = window.gtk_window().map_err(|e| e.to_string())?;
+    let restore = window.state::<Restore>();
+    if pinned && top.is_decorated() {
+        let saved = WindowedGeometry {
+            position: top.position(),
+            size: top.size(),
+            minimum: top.size_request(),
+            maximized: top.is_maximized(),
+        };
+        cover_monitor(&top)?;
+        *restore.lock().unwrap() = Some(saved);
+    } else if !pinned && !top.is_decorated() {
+        let saved = restore
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or("Missing window geometry")?;
+        top.set_accept_focus(true);
+        top.set_focus_on_map(true);
+        top.set_skip_taskbar_hint(false);
+        top.deiconify();
+        top.set_size_request(saved.minimum.0, saved.minimum.1);
+        top.set_keep_above(false);
+        top.set_decorated(true);
+        if saved.maximized {
+            top.maximize();
+        } else {
+            top.resize(saved.size.0, saved.size.1);
+            top.move_(saved.position.0, saved.position.1);
+        }
+    }
+    window.emit("x11-pinned", pinned).map_err(|e| e.to_string())
+}
+
+// Changing WM_HINTS prevents future focus but does not release an existing
+// keyboard focus on KWin. Wait for the WM to acknowledge iconification before
+// restoring without activation. Withdrawing the window loses its pin geometry.
+fn release_focus(top: &gtk::ApplicationWindow, window: &tauri::WebviewWindow) {
+    use gtk::{gdk::WindowState, glib::Propagation};
+    use std::{cell::Cell, rc::Rc};
+    let id = Rc::new(Cell::new(None));
+    let handler = id.clone();
+    let app = window.app_handle().clone();
+    id.set(Some(top.connect_window_state_event(move |top, event| {
+        if event.changed_mask().contains(WindowState::ICONIFIED) {
+            if let Some(id) = handler.take() {
+                top.disconnect(id);
+            }
+            if event.new_window_state().contains(WindowState::ICONIFIED) {
+                let top = top.clone();
+                let app = app.clone();
+                gtk::glib::idle_add_local_once(move || {
+                    let mode = *app.state::<std::sync::Mutex<Mode>>().lock().unwrap();
+                    if mode != Mode::Hidden {
+                        top.deiconify();
+                    }
+                });
+            }
+        }
+        Propagation::Proceed
+    })));
+    top.iconify();
+}
+
+/// Called on the GTK thread with the mode lock held. The windowed fallback
+/// handles startup and recovery; only pinned overlays use the full mode cycle.
+pub fn apply_pinned(
+    window: &tauri::WebviewWindow,
+    mode: &mut Mode,
+    action: Action,
+) -> tauri::Result<bool> {
+    let top = window.gtk_window()?;
+    if top.is_decorated() {
+        return Ok(false);
+    }
+    if matches!(action, Action::Recover | Action::Present) || !enabled() {
+        if let Err(error) = super::set_x11_pinned(window.clone(), false) {
+            eprintln!("Could not restore window frame: {error}");
+        }
+        return Ok(false);
+    }
+    let next = mode.next(action);
+    if std::env::var_os("LAZY_X11_TRACE").is_some() {
+        eprintln!(
+            "[x11] {action:?}: {mode:?} -> {next:?}; GTK active: {}, keyboard focus: {}",
+            top.is_active(),
+            top.has_toplevel_focus()
+        );
+    }
+    if action == Action::InteractButton && *mode != Mode::Passive {
+        return Ok(true);
+    }
+    // Empty is click-through. None resets GTK to full input and is for Edit only.
+    // Keep input empty until React supplies the new mode's rectangles.
+    if next == Mode::Editing {
+        top.input_shape_combine_region(None);
+    } else if next != *mode {
+        top.input_shape_combine_region(Some(&Region::create()));
+    }
+    top.set_accept_focus(next.active());
+    top.set_focus_on_map(false);
+    top.set_skip_taskbar_hint(next == Mode::Hidden);
+    if next == Mode::Hidden {
+        top.iconify();
+    } else if *mode == Mode::Hidden {
+        top.deiconify();
+    } else if action == Action::InteractButton {
+        // Keyboard/accessibility activation may not include a pointer press.
+        if !top.has_toplevel_focus() {
+            top.present();
+        }
+    } else if next == Mode::Passive && mode.active() && top.is_active() {
+        release_focus(&top, window);
+    }
+    *mode = next;
+    window.emit("mode", format!("{next:?}"))?;
+    Ok(true)
+}
+
+fn accepts_update(mode: Mode, passive: bool, has_rects: bool) -> bool {
+    match mode {
+        Mode::Hidden => false,
+        Mode::Passive => passive && has_rects,
+        Mode::Interactive => !passive && has_rects,
+        Mode::Editing => !passive && !has_rects,
+    }
 }
 
 fn shape(
@@ -55,7 +241,13 @@ pub fn apply(
     window: &tauri::WebviewWindow,
     rects: Option<&[[f64; 4]]>,
     viewport_width: Option<f64>,
+    passive: bool,
 ) -> Result<(), String> {
+    // Discard delayed IPC from a previous mode, especially Edit's full mask.
+    let mode = *window.state::<std::sync::Mutex<Mode>>().lock().unwrap();
+    if !accepts_update(mode, passive, rects.is_some()) {
+        return Ok(());
+    }
     let top = window.gtk_window().map_err(|e| e.to_string())?;
     let make_region = || -> Result<Option<Region>, String> {
         if !enabled() {
@@ -74,8 +266,27 @@ pub fn apply(
         )
         .map_err(|e| e.to_string())
     };
-    let region = make_region();
-    // None restores the default full input shape on Edit or computation failure.
+    let region = make_region().and_then(|region| {
+        if passive {
+            return Ok(Some(region.unwrap_or_else(Region::create)));
+        }
+        if rects.is_some() && region.is_none() && !top.is_decorated() {
+            return Err("Missing input targets on pinned canvas".into());
+        }
+        Ok(region)
+    });
+    if region.is_err() && !top.is_decorated() {
+        // Never turn an invalid shape into a full-monitor input blocker.
+        // Keep the previous targets until the WM has restored the window.
+        let _ = super::set_x11_pinned(window.clone(), false);
+        return region.map(|_| ());
+    }
+    if passive {
+        // KWin decides keyboard routing on the press, before WebKit sends
+        // Interact on click. Only exposed action buttons can receive a press.
+        // Allow that press to focus us without activating on show or release.
+        top.set_accept_focus(matches!(&region, Ok(Some(mask)) if !mask.is_empty()));
+    }
     top.input_shape_combine_region(region.as_ref().ok().and_then(Option::as_ref));
     region.map(|_| ())
 }
@@ -83,6 +294,21 @@ pub fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_updates_never_expand_passive_or_hidden_input() {
+        for mode in [
+            Mode::Hidden,
+            Mode::Passive,
+            Mode::Interactive,
+            Mode::Editing,
+        ] {
+            assert_eq!(accepts_update(mode, false, false), mode == Mode::Editing);
+            assert_eq!(accepts_update(mode, false, true), mode == Mode::Interactive);
+            assert_eq!(accepts_update(mode, true, true), mode == Mode::Passive);
+            assert!(!accepts_update(mode, true, false));
+        }
+    }
 
     #[test]
     fn keeps_chrome_and_scaled_widgets_but_not_canvas_gaps() {

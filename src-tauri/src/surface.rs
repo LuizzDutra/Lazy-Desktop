@@ -106,12 +106,26 @@ pub fn x11_requested() -> bool {
     std::env::var_os("LAZY_X11_INPUT").as_deref() == Some(std::ffi::OsStr::new("1"))
 }
 
+/// None means ordinary window; otherwise report the current X11 pin state.
 #[tauri::command]
-pub fn selective_input() -> bool {
+pub fn x11_pin_state(window: WebviewWindow) -> Option<bool> {
     #[cfg(target_os = "linux")]
-    return platform::enabled();
-    #[cfg(not(target_os = "linux"))]
-    cfg!(windows)
+    if platform::enabled() {
+        use gtk::prelude::GtkWindowExt;
+        return window.gtk_window().ok().map(|top| !top.is_decorated());
+    }
+    let _ = window;
+    None
+}
+
+#[tauri::command]
+pub fn set_x11_pinned(window: WebviewWindow, pinned: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if x11_requested() && (!pinned || platform::enabled()) {
+        return platform::set_pinned(&window, pinned);
+    }
+    let _ = (window, pinned);
+    Err("X11 overlay unavailable".into())
 }
 
 /// Restricts mouse input to the given CSS-pixel rectangles (`x, y, width,
@@ -122,15 +136,21 @@ pub fn hit_regions(
     rects: Option<Vec<[f64; 4]>>,
     corner_radius: Option<f64>,
     viewport_width: Option<f64>,
+    passive_targets: Option<bool>,
 ) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         let _ = corner_radius;
-        platform::apply(&window, rects.as_deref(), viewport_width)
+        platform::apply(
+            &window,
+            rects.as_deref(),
+            viewport_width,
+            passive_targets.unwrap_or(false),
+        )
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = viewport_width;
+        let _ = (viewport_width, passive_targets);
         platform::apply(&window, rects.as_deref(), corner_radius)
     }
 }
@@ -249,6 +269,8 @@ mod platform {
 #[cfg(target_os = "linux")]
 #[path = "x11_input.rs"]
 mod platform;
+#[cfg(target_os = "linux")]
+pub(crate) use platform::{apply_pinned, install_x11};
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod platform {

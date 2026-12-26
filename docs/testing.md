@@ -10,6 +10,14 @@ cargo clippy --release --manifest-path src-tauri/Cargo.toml --features tauri/cus
 
 Follow the [build and controls guide](../README.md) before running the desktop checks.
 
+## X11 / XWayland keyboard routing regression
+
+Start the [experimental transparent window](../README.md#experimental-transparent-x11-window) with a disposable workspace. Pin it, add an Interact / Release button and leave a plain note visible. Use actual pointer presses, not accessibility actions: KWin decides whether the window accepts keyboard input on the press, before WebKit sends the click.
+
+1. Click the note and type `a`. Click the action widget to release. Check that the toolbar disappears and the note passes clicks through.
+2. Click the same widget to interact. Without clicking another application or using any shortcut, click at the end of the note and type `b`. Repeat Release → Interact and type `c`. Verify the note actually contains `abc`. A caret, a GTK active-window flag or `_NET_WM_STATE_FOCUSED` alone is not evidence of keyboard delivery.
+3. Release, focus another application's text editor and use the global interaction shortcut. Check that typing still goes to that editor until a widget is explicitly selected. Remove the action widget and verify Passive has no clickable areas.
+
 ## Measure the overlay
 
 With one copy running, run `./scripts/measure.ps1 -Seconds 60` in PowerShell from the repository root. Repeat in passive and hidden modes. Compare machine CPU and combined working set, including WebView2. Shared pages may be counted more than once. This does not measure game FPS.

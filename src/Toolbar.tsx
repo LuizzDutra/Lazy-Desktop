@@ -15,6 +15,7 @@ type Props = Omit<
   ComponentProps<typeof Commands>,
   "panel" | "close" | "shortcuts"
 > & {
+  pinned: boolean | null;
   panel: Panel | null;
   open: (panel: Panel | null) => void;
   undo?: () => void;
@@ -31,6 +32,7 @@ type Props = Omit<
 };
 
 export function Toolbar({
+  pinned,
   panel,
   open,
   editing,
@@ -51,6 +53,7 @@ export function Toolbar({
   const popup = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const { space } = commands;
+  const minimize = import.meta.env.WINDOWED && !pinned;
   const close = () => {
     open(null);
     opener.current?.focus();
@@ -229,7 +232,16 @@ export function Toolbar({
             <Icon name={editing ? "check" : "edit"} />
             {editing ? "Done" : "Edit"}
           </button>
-          {!editing && !import.meta.env.WINDOWED && (
+          {pinned !== null && (
+            <button
+              aria-pressed={pinned}
+              title={pinned ? "Restore window" : "Pin workspace across this monitor"}
+              onClick={() => void invoke("set_x11_pinned", { pinned: !pinned }).catch(console.error)}
+            >
+              {pinned ? "Unpin" : "Pin"}
+            </button>
+          )}
+          {!editing && !minimize && (
             <button
               aria-label="Hide"
               title="Hide"
@@ -240,12 +252,12 @@ export function Toolbar({
             </button>
           )}
           <button
-            title={import.meta.env.WINDOWED ? "Minimize" : keys}
-            aria-label={import.meta.env.WINDOWED ? "Minimize" : "Release"}
+            title={minimize ? "Minimize" : keys}
+            aria-label={minimize ? "Minimize" : "Release"}
             onClick={() => invoke("passive")}
           >
             <Icon name="release" />
-            <span className="label">{import.meta.env.WINDOWED ? "Minimize" : "Release"}</span>
+            <span className="label">{minimize ? "Minimize" : "Release"}</span>
           </button>
         </div>
       </nav>

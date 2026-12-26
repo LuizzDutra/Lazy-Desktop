@@ -1,6 +1,7 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Toggle,
+    InteractButton,
     Visibility,
     Edit,
     Release,
@@ -20,6 +21,7 @@ impl Mode {
     }
     pub fn windowed_next(self, action: Action) -> Self {
         match action {
+            Action::InteractButton => self,
             Action::Edit => self.next(action),
             Action::Toggle => Self::Interactive,
             _ if self == Self::Editing => Self::Editing,
@@ -29,6 +31,8 @@ impl Mode {
     pub fn next(self, action: Action) -> Self {
         use Action::*;
         match action {
+            InteractButton if self == Self::Passive => Self::Interactive,
+            InteractButton => self,
             Release if self == Self::Hidden => Self::Hidden,
             Toggle if !self.active() => Self::Interactive,
             Visibility if self != Self::Hidden => Self::Hidden,
@@ -50,6 +54,14 @@ fn windowed_start_and_recovery_keep_input_available() {
         assert_eq!(Interactive.windowed_next(action), Interactive);
     }
     assert_eq!(Editing.windowed_next(Toggle), Interactive);
+}
+#[test]
+fn passive_button_cannot_toggle_back_or_reopen_a_hidden_workspace() {
+    use Mode::*;
+    assert_eq!(Passive.next(Action::InteractButton), Interactive);
+    for mode in [Interactive, Editing, Hidden] {
+        assert_eq!(mode.next(Action::InteractButton), mode);
+    }
 }
 #[test]
 fn interaction_round_trip() {

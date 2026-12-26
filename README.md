@@ -20,11 +20,17 @@ This requires an X display. The renderer override applies only to this launch.
 
 ### Experimental transparent X11 window
 
-Quit any running copy first. The window keeps its title bar and resize handles. Empty canvas areas are transparent and pass clicks to the application underneath in Interactive mode.
+Quit any running copy first. The window starts with its title bar and resize handles. Empty canvas areas are transparent and pass clicks to the application underneath in Interactive mode.
 
 ```sh
 GDK_BACKEND=x11 LAZY_X11_INPUT=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 ./src-tauri/target/release/lazy-desktop
 ```
+
+Move the window to the desired monitor, then select **Pin** to cover it with a borderless, always-on-top window. Pin uses the monitor's full geometry, not the desktop work area or native fullscreen mode. No prior maximization is needed. Drag **LD** to move the toolbar within the canvas. Select **Unpin** to return to windowed mode and normal stacking. Tray **Recover** or launching a second copy also unpins the window. Pinning is not saved across restarts. The window manager decides whether to honor stacking requests. In tests on KDE/KWin 6.6.7 with XWayland, KWin stacked a focused fullscreen window above the pinned workspace even though the workspace retained its above-window hints. Use a maximized, non-fullscreen window if this happens.
+
+While pinned, **Release** or **Esc** (outside a terminal) switches to Passive: widgets remain visible, but only exposed action buttons receive clicks. The **Interact** shortcut restores the toolbar without taking focus; click a widget to type. Clicking the passive **Interact** widget itself requests keyboard focus once. **Hide/show** hides the workspace and returns it to Passive on show. Use the tray or the configured global shortcuts to switch modes. If both are unavailable, launch a second copy to recover. Unpinned Linux windows still minimize instead of entering Passive.
+
+For fullscreen troubleshooting, add `LAZY_X11_TRACE=1` to the launch command. Check for `[x11] Toggle` and `[x11] Visibility` while pinned. These lines report mode changes, not whether KWin placed the overlay above another app. Separate `[x11] keyboard focus:` lines track GTK top-level keyboard focus changes independently of shortcuts and widget selection.
 
 In Interactive mode, try the toolbar, a widget, a popup and a gap. Resize the window and try again. Edit should restore input across the whole canvas; Done should restore the gaps. Close using the title bar and relaunch without `LAZY_X11_INPUT` to return to ordinary window behavior. This experiment requires an X11 GDK display (including XWayland) with compositing, an RGBA visual and input shapes. Without these capabilities, including on native Wayland, the canvas stays opaque with full input.
 

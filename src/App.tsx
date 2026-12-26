@@ -44,19 +44,21 @@ const win = getCurrentWindow();
 const release = () => invoke("passive");
 const widgetInput =
   'article > textarea, .ld-note-source, .web-bar input, .shell[data-live="true"] .xterm textarea';
-function useNativeValue(event: string, command: string, initial: string) {
+function useNativeValue<T>(event: string, command: string | null, initial: T) {
   const [value, set] = useState(initial);
   useEffect(() => {
+    if (!command) return;
     let stale = false;
-    const sub = win.listen<string>(event, (e) => {
+    const sub = win.listen<T>(event, (e) => {
       stale = true;
       set(e.payload);
     });
     sub
-      .then(() => invoke<string>(command))
+      .then(() => invoke<T>(command))
       .then((v) => {
         if (!stale) set(v);
-      });
+      })
+      .catch(console.error);
     return () => {
       stale = true;
       sub.then((off) => off());
@@ -86,7 +88,7 @@ export default function App() {
     const sync = () => focus(document.hasFocus());
     const escape = (e: KeyboardEvent) => {
       if (
-        !import.meta.env.WINDOWED &&
+        (!import.meta.env.WINDOWED || document.querySelector("main[data-pinned]")) &&
         e.key === "Escape" &&
         !(e.target instanceof Element && e.target.closest(".xterm"))
       )
@@ -178,11 +180,14 @@ function Workspace({
   const [maximized, maximize] = useState<string | null>(null);
   const [remove, confirmRemove] = useState("");
   const [revision, refresh] = useState(0);
-  const [selectiveInput, setSelectiveInput] = useState(!import.meta.env.WINDOWED);
-  useEffect(() => {
-    if (import.meta.env.WINDOWED)
-      void invoke<boolean>("selective_input").then(setSelectiveInput).catch(console.error);
-  }, []);
+  const [inputFailed, setInputFailed] = useState(false);
+  const pinState = useNativeValue<boolean | null>(
+    "x11-pinned",
+    import.meta.env.WINDOWED ? "x11_pin_state" : null,
+    null,
+  );
+  const pinned = inputFailed ? null : pinState;
+  const selectiveInput = !import.meta.env.WINDOWED || pinned !== null;
   const [fitRequest, requestFit] = useState(0);
   const drag = useRef<Gesture | null>(null);
   const saving = useRef(Promise.resolve());
@@ -311,7 +316,8 @@ function Workspace({
     const failed = (error: unknown) => {
       if (!import.meta.env.WINDOWED) return void release();
       console.error("Selective input disabled", error);
-      setSelectiveInput(false);
+      setInputFailed(true);
+      void invoke("set_x11_pinned", { pinned: false }).catch(console.error);
     };
     if (mode === "Passive") {
       const bounds = cards
@@ -323,9 +329,16 @@ function Workspace({
           w: c.w * view.z,
           h: c.h * view.z,
         }));
-      void invoke("passive_buttons", {
-        buttons: targets(bounds, innerWidth, innerHeight),
-      }).catch(console.error);
+      const buttons = targets(bounds, innerWidth, innerHeight);
+      if (pinned) {
+        void invoke("hit_regions", {
+          rects: buttons.map(([x, y, w, h]) => [x, y, w, h]),
+          viewportWidth: innerWidth,
+          passiveTargets: true,
+        }).catch(failed);
+        return;
+      }
+      void invoke("passive_buttons", { buttons }).catch(console.error);
     }
     if (mode !== "Interactive") {
       void invoke("hit_regions", { rects: null }).catch(failed);
@@ -346,6 +359,7 @@ function Workspace({
         : null;
     void invoke("hit_regions", { rects, cornerRadius, viewportWidth: innerWidth }).catch(failed);
   }, [
+    pinned,
     selectiveInput,
     mode,
     position,
@@ -475,6 +489,7 @@ function Workspace({
   const problem = status.startsWith("Save failed");
   return (
     <main
+      data-pinned={pinned || undefined}
       data-windowed={(import.meta.env.WINDOWED && !selectiveInput) || undefined}
       data-theme={space.theme}
       className={`${editing ? "editing" : ""} ${active && focused ? "focused" : ""}`}
@@ -558,13 +573,15 @@ function Workspace({
                     className="action-face"
                     onPointerDown={(e) => begin(e, "action", c)}
                     onClick={() => {
-                      if (mode === "Interactive")
+                      if (pinned && mode === "Passive")
+                        void invoke(c.kind === "hide" ? "toggle_visibility" : "interact");
+                      else if (mode === "Interactive")
                         void (c.kind === "hide"
                           ? invoke("toggle_visibility")
                           : release());
                     }}
                   >
-                    {import.meta.env.WINDOWED && !editing
+                    {import.meta.env.WINDOWED && !pinned && !editing
                       ? "Minimize"
                       : c.kind === "hide"
                         ? "Hide"
@@ -702,6 +719,7 @@ function Workspace({
       )}
       {active && (
         <Toolbar
+          pinned={pinned}
           live={live}
           full={full}
           maximize={maximize}
