@@ -1,7 +1,8 @@
 spec: browser-idle
 title: Release hidden browser pages after ten minutes
-version: 1
+version: 2
 status: implemented
+approval: sha256-a420c4d8da76c665a63980c135f1ef5e548425b89f9d5a2ba9739b67ddb279eb
 tier: machine
 objective: Keep visible references available while releasing the native browser for each page hidden continuously for ten minutes.
 repo:
@@ -50,7 +51,7 @@ behaviours:
   - id: BEH-001
     title: Restore the last page on demand
     status: implemented
-    tests: ["tests/layout.test.mjs::browser restores the last confirmed URL and zoom on demand"]
+    tests: ["browser restores the last confirmed URL and zoom on demand"]
     transition: T-1
     rule: WHEN an unloaded widget becomes visible THE SYSTEM SHALL reopen its last confirmed URL with its saved zoom and fresh history.
     scenarios:
@@ -64,10 +65,13 @@ behaviours:
         then: ["The local file opens automatically"]
     refs:
       - path: src/Web.tsx
+        symbol: Web
+      - path: src/browserSession.ts
+        symbol: browserSession
   - id: BEH-002
     title: Keep visible references loaded
     status: implemented
-    tests: ["tests/layout.test.mjs::visible browser stays loaded without input"]
+    tests: ["visible browser stays loaded without input"]
     rule: WHILE a page remains visible THE SYSTEM SHALL keep it loaded regardless of input activity.
     scenarios:
       - id: SC-003
@@ -76,10 +80,13 @@ behaviours:
         then: ["The same page and scroll position remain visible"]
     refs:
       - path: src/App.tsx
+        symbol: App
+      - path: src/browserSession.ts
+        symbol: browserSession
   - id: BEH-003
     title: Allow short absences
     status: implemented
-    tests: ["tests/layout.test.mjs::hidden browser retains its live page before the deadline"]
+    tests: ["hidden browser retains its live page before the deadline"]
     transition: T-2
     rule: WHEN a loaded widget becomes hidden THE SYSTEM SHALL retain its live page for up to ten minutes.
     scenarios:
@@ -89,10 +96,13 @@ behaviours:
         then: ["The wiki page is still loaded"]
     refs:
       - path: src/Web.tsx
+        symbol: Web
+      - path: src/browserSession.ts
+        symbol: browserSession
   - id: BEH-004
     title: Cancel expiry on return
     status: implemented
-    tests: ["tests/layout.test.mjs::returning cancels expiry and the next absence gets ten minutes"]
+    tests: ["returning cancels expiry and the next absence gets ten minutes"]
     transition: T-3
     rule: WHEN the widget returns before expiry THE SYSTEM SHALL resume the same page and cancel that timeout.
     scenarios:
@@ -102,10 +112,13 @@ behaviours:
         then: ["The original page remains loaded with its history intact"]
     refs:
       - path: src/Web.tsx
+        symbol: Web
+      - path: src/browserSession.ts
+        symbol: browserSession
   - id: BEH-005
     title: Release only the expired page
     status: implemented
-    tests: ["tests/layout.test.mjs::only the expired browser closes despite repeated hidden updates"]
+    tests: ["only the expired browser closes despite repeated hidden updates"]
     transition: T-4
     rule: WHEN a page reaches ten continuous minutes hidden THE SYSTEM SHALL close its native WebView and keep only its saved widget data until shown again.
     scenarios:
@@ -119,6 +132,8 @@ behaviours:
         then: ["The hidden WebView is closed without waiting for the overlay to return"]
     refs:
       - path: src-tauri/src/browser.rs
+        symbol: sync
       - path: src/Web.tsx
+        symbol: Web
       - path: src/browserSession.ts
         symbol: browserSession
