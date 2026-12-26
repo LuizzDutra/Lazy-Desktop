@@ -12,11 +12,20 @@ Follow the [build and controls guide](../README.md) before running the desktop c
 
 ## X11 / XWayland keyboard routing regression
 
-Start the [experimental transparent window](../README.md#experimental-transparent-x11-window) with a disposable workspace. Pin it, add an Interact / Release button and leave a plain note visible. Use actual pointer presses, not accessibility actions: KWin decides whether the window accepts keyboard input on the press, before WebKit sends the click.
+Start the [experimental transparent window](../README.md#experimental-transparent-x11-window) with a disposable workspace. Confirm automatic pinning, add an Interact / Release button and leave a plain note visible. Use actual pointer presses, not accessibility actions: KWin decides whether the window accepts keyboard input on the press, before WebKit sends the click.
 
 1. Click the note and type `a`. Click the action widget to release. Check that the toolbar disappears and the note passes clicks through.
 2. Click the same widget to interact. Without clicking another application or using any shortcut, click at the end of the note and type `b`. Repeat Release → Interact and type `c`. Verify the note actually contains `abc`. A caret, a GTK active-window flag or `_NET_WM_STATE_FOCUSED` alone is not evidence of keyboard delivery.
 3. Release, focus another application's text editor and use the global interaction shortcut. Check that typing still goes to that editor until a widget is explicitly selected. Remove the action widget and verify Passive has no clickable areas.
+
+## Wayland layer-shell regression
+
+In a disposable profile on a compatible compositor, put a fullscreen application with a text field behind the [native preview](../README.md#experimental-native-wayland-overlay). Confirm the startup message names layer shell. A layer surface is not an X11 window: use actual clicks and keystrokes, not `xprop`.
+
+1. Confirm it starts pinned without taking keyboard focus. Click a gap and type into the fullscreen application. The overlay should remain visible. Click a note and type into it. Verify **Edit** catches gap clicks and **Done** restores click-through.
+2. Release while the note is focused. Without clicking elsewhere, verify the next key reaches the underlying application. Click through the note, then repeat the action-button regression above. If shortcuts work, Interact via shortcut should leave keyboard focus outside until you click a widget.
+3. Hide, then Show. Check that only passive action buttons receive clicks. Launch a second copy and verify the overlay returns to its centered size and stays there. Toggle **Edit → Settings → Pin to monitor** both ways and confirm **Quit Lazy Desktop** closes the app from Settings. Neither control should appear on the main toolbar.
+4. Repeat in an F11 browser and with fullscreen video. Record compositor, output scale, display backend and whether the focused application is native Wayland or XWayland. The initial nested KWin test used a fullscreen native GTK window, not a browser or game.
 
 ## Measure the overlay
 
