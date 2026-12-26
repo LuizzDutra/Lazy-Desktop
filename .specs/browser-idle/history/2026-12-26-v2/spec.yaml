@@ -1,0 +1,139 @@
+spec: browser-idle
+title: Release hidden browser pages after ten minutes
+version: 2
+status: implemented
+approval: pending
+tier: machine
+objective: Keep visible references available while releasing the native browser for each page hidden continuously for ten minutes.
+repo:
+  commands:
+    test: "node --test --test-reporter=junit --test-reporter-destination=.specs/browser-idle/junit.xml tests/layout.test.mjs"
+    junit: .specs/browser-idle/junit.xml
+    collect: >
+      python -c "import xml.etree.ElementTree as ET; [print('tests/layout.test.mjs::'+t.get('name')) for t in ET.parse('.specs/browser-idle/junit.xml').iter('testcase')]"
+context:
+  - id: CTX-1
+    note: Hidden means no visible placement, including an inactive workspace, hidden overlay, hidden widget or fully offscreen page. Lack of input alone does not count.
+    refs:
+      - path: src/App.tsx
+      - path: src/Web.tsx
+  - id: CTX-2
+    note: Closing a page discards unsaved page state, scroll and Back history. Shared WebView2 processes may remain. Verify native resource release on Windows separately from the timer tests.
+    refs:
+      - path: src-tauri/src/browser.rs
+machine:
+  initial: unloaded
+  states:
+    - id: unloaded
+      name: URL only
+    - id: visible
+      name: Visible page
+    - id: hidden
+      name: Hidden for less than ten minutes
+  transitions:
+    - id: T-1
+      from: unloaded
+      to: visible
+      event: Show saved page
+    - id: T-2
+      from: visible
+      to: hidden
+      event: Hide page
+    - id: T-3
+      from: hidden
+      to: visible
+      event: Return before timeout
+    - id: T-4
+      from: hidden
+      to: unloaded
+      event: Ten minutes continuously hidden
+behaviours:
+  - id: BEH-001
+    title: Restore the last page on demand
+    status: implemented
+    tests: ["browser restores the last confirmed URL and zoom on demand"]
+    transition: T-1
+    rule: WHEN an unloaded widget becomes visible THE SYSTEM SHALL reopen its last confirmed URL with its saved zoom and fresh history.
+    scenarios:
+      - id: SC-001
+        given: ["The wiki was unloaded after navigating from Home to Skills"]
+        when: The user returns to the workspace
+        then: ["Skills opens at the saved zoom with Back disabled"]
+      - id: SC-002
+        given: ["A hidden widget has a saved file:/// URL"]
+        when: The widget becomes visible
+        then: ["The local file opens automatically"]
+    refs:
+      - path: src/Web.tsx
+        symbol: Web
+      - path: src/browserSession.ts
+        symbol: browserSession
+  - id: BEH-002
+    title: Keep visible references loaded
+    status: implemented
+    tests: ["visible browser stays loaded without input"]
+    rule: WHILE a page remains visible THE SYSTEM SHALL keep it loaded regardless of input activity.
+    scenarios:
+      - id: SC-003
+        given: ["The wiki is visible in passive mode"]
+        when: Fifteen minutes pass without clicks
+        then: ["The same page and scroll position remain visible"]
+    refs:
+      - path: src/App.tsx
+        symbol: App
+      - path: src/browserSession.ts
+        symbol: browserSession
+  - id: BEH-003
+    title: Allow short absences
+    status: implemented
+    tests: ["hidden browser retains its live page before the deadline"]
+    transition: T-2
+    rule: WHEN a loaded widget becomes hidden THE SYSTEM SHALL retain its live page for up to ten minutes.
+    scenarios:
+      - id: SC-004
+        given: ["The overlay was hidden with the wiki open"]
+        when: Nine minutes and 59 seconds have elapsed
+        then: ["The wiki page is still loaded"]
+    refs:
+      - path: src/Web.tsx
+        symbol: Web
+      - path: src/browserSession.ts
+        symbol: browserSession
+  - id: BEH-004
+    title: Cancel expiry on return
+    status: implemented
+    tests: ["returning cancels expiry and the next absence gets ten minutes"]
+    transition: T-3
+    rule: WHEN the widget returns before expiry THE SYSTEM SHALL resume the same page and cancel that timeout.
+    scenarios:
+      - id: SC-005
+        given: ["The user returned at minute nine and hid the page again a minute later"]
+        when: The second absence reaches one minute
+        then: ["The original page remains loaded with its history intact"]
+    refs:
+      - path: src/Web.tsx
+        symbol: Web
+      - path: src/browserSession.ts
+        symbol: browserSession
+  - id: BEH-005
+    title: Release only the expired page
+    status: implemented
+    tests: ["only the expired browser closes despite repeated hidden updates"]
+    transition: T-4
+    rule: WHEN a page reaches ten continuous minutes hidden THE SYSTEM SHALL close its native WebView and keep only its saved widget data until shown again.
+    scenarios:
+      - id: SC-006
+        given: ["The PoE2 workspace is inactive", "Another workspace has a visible browser"]
+        when: The PoE2 wiki reaches ten minutes hidden
+        then: ["The wiki WebView is closed", "The visible browser is unaffected"]
+      - id: SC-007
+        given: ["The hidden overlay received repeated layout updates"]
+        when: Ten minutes pass since the overlay was first hidden
+        then: ["The hidden WebView is closed without waiting for the overlay to return"]
+    refs:
+      - path: src-tauri/src/browser.rs
+        symbol: sync
+      - path: src/Web.tsx
+        symbol: Web
+      - path: src/browserSession.ts
+        symbol: browserSession

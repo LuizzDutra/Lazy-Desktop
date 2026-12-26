@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-26-v2-2",
+  "taken": "2026-12-26T16:19:00.593883-03:00",
+  "version": 2,
+  "status": "implemented",
+  "behaviours": 5,
+  "implemented": 5,
+  "scenarios": 7,
+  "note": "Approved v2: 5 verified behaviours and 5 completed plan steps",
+  "sha256": "5cc25633b650df90f2bff4beeffc13d7d156a0d58a07db72295bb8310caec3dd",
+  "source": "D:\\devEnv\\lazy_desktop\\.specs\\browser-idle\\spec.yaml",
+  "approval": "current",
+  "evidence": {
+    "pass": 5,
+    "fail": 0,
+    "missing": 0,
+    "untested": 0,
+    "generated": "2026-12-26T16:18:51-03:00",
+    "stale": false,
+    "suite_exit": 0,
+    "failed_tests": 0
+  }
+}

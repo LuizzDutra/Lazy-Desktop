@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-26-v2",
+  "taken": "2026-12-26T16:17:21.744427-03:00",
+  "version": 2,
+  "status": "implemented",
+  "behaviours": 5,
+  "implemented": 5,
+  "scenarios": 7,
+  "note": "Refresh Node JUnit links and implementation references for spec-graph 2.3.5; behaviour unchanged",
+  "sha256": "d8b1f4a3c675e75bf230b9180145338925aad4b109c2ae1b3539c3fe45930102",
+  "source": "D:\\devEnv\\lazy_desktop\\.specs\\browser-idle\\spec.yaml",
+  "approval": "unrecorded",
+  "evidence": {
+    "pass": 5,
+    "fail": 0,
+    "missing": 0,
+    "untested": 0,
+    "generated": "2026-12-26T16:17:17-03:00",
+    "stale": false,
+    "suite_exit": 0,
+    "failed_tests": 0
+  }
+}
