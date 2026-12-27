@@ -1,0 +1,62 @@
+spec: terminal-scrollbar
+title: Themed terminal scrollbar
+version: 1
+status: implemented
+approval: sha256-7d2d1208bdbb8ad6ee60c12537523034ba8702d958c5a725308b7367823d2f7b
+tier: micro
+objective: Keep terminal scrollback accessible without an opaque scrollbar over the game.
+repo:
+  commands:
+    test: node --test --test-reporter=junit --test-reporter-destination=.specs/terminal-scrollbar/junit.xml tests/layout.test.mjs tests/terminal.browser.mjs
+    junit: .specs/terminal-scrollbar/junit.xml
+    link_style: explicit
+behaviours:
+  - id: BEH-001
+    title: Reveal a themed thumb only on demand
+    status: implemented
+    rule: An interactive terminal with scrollback SHALL show a translucent 4px accent thumb at the right edge during scrolling or edge hover, without visible track or arrows.
+    scenarios:
+      - id: SC-001
+        given: [An interactive terminal with scrollback]
+        when: The pointer enters the right edge
+        then: [The thumb appears and brightens under the pointer, No track or arrows appear]
+      - id: SC-002
+        given: [A visible thumb]
+        when: The workspace accent and widget text opacity change
+        then: [The thumb reflects both changes without restarting the session]
+      - id: SC-003
+        given: [An interactive terminal with no scrollback]
+        when: The pointer enters the right edge
+        then: [No scrollbar appears]
+    refs: [{path: src/Shell.tsx, symbol: Shell}]
+    tests: ["terminal thumb follows the accent without a native track"]
+  - id: BEH-002
+    title: Hide on idle or click-through
+    status: implemented
+    rule: The scrollbar SHALL disappear within one second of inactivity away from the edge and remain invisible in click-through mode.
+    scenarios:
+      - id: SC-004
+        given: [Scrolling has stopped and the pointer is over terminal text]
+        when: One second passes without interaction
+        then: [No scrollbar is visible]
+      - id: SC-005
+        given: [The thumb is visible]
+        when: The overlay switches to click-through
+        then: [The thumb disappears immediately and stays hidden even as output arrives]
+    refs: [{path: src/Shell.tsx, symbol: Shell}]
+    tests: ["terminal scrollbar hides over idle text and in passive mode"]
+  - id: BEH-003
+    title: Preserve scrollback controls
+    status: implemented
+    rule: Wheel scrolling and dragging SHALL move through terminal history without resizing the grid.
+    scenarios:
+      - id: SC-006
+        given: [An interactive terminal with history and a hidden thumb]
+        when: The user wheels up over terminal text
+        then: [Earlier lines appear, The thumb appears, The column count stays unchanged]
+      - id: SC-007
+        given: [A visible thumb with a drag target wider than 4px]
+        when: The user drags the thumb upward for more than one second
+        then: [The thumb stays visible during the drag, Earlier lines appear, The column count stays unchanged]
+    refs: [{path: src/Shell.tsx, symbol: Shell}]
+    tests: ["wheel and thumb drag scroll history without resizing"]

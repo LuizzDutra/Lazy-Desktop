@@ -104,6 +104,39 @@
 }
 .shell-host .xterm .xterm-viewport {
   background-color: transparent;
+  scrollbar-width: none;
+}
+.shell-host .xterm .xterm-scrollable-element > .scrollbar.vertical {
+  opacity: 0;
+  transition: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  main[data-motion="true"] .shell-host .xterm .scrollbar.vertical {
+    transition: opacity 150ms linear;
+  }
+}
+.shell-host .xterm.scrolling .scrollbar.vertical.visible,
+.shell-host .xterm .scrollbar.vertical.visible:is(:hover, :has(.active)) {
+  opacity: 1;
+}
+.shell[inert] .shell-host .xterm .xterm-scrollable-element > .scrollbar.vertical {
+  opacity: 0;
+  transition: none;
+}
+.shell-host .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  background: transparent;
+}
+.shell-host .scrollbar.vertical > .slider::after {
+  content: "";
+  position: absolute;
+  inset: 0 2px 0 auto;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.45;
+}
+.shell-host .scrollbar.vertical > .slider:is(:hover, .active)::after {
+  opacity: 0.8;
 }
 .shell-host textarea {
   padding: 0;

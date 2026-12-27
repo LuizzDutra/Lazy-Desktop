@@ -350,6 +350,127 @@ test("appearance and feedback", async (t) => {
   assert.deepEqual(errors, []);
 });
 
+async function startTerminal(t) {
+  const { page, button } = await launch(t);
+  await button("Start shell").click();
+  await button("Stop").waitFor();
+  const bar = page.locator(".xterm .scrollbar.vertical");
+  const slider = bar.locator(".slider");
+  return { page, bar, slider };
+}
+
+async function fillHistory(page) {
+  await page.evaluate(() =>
+    output(Array.from({ length: 150 }, (_, i) => `line ${i}\r\n`).join("")),
+  );
+  await page
+    .locator(".xterm-rows")
+    .getByText("line 149", { exact: true })
+    .waitFor();
+}
+
+test("terminal thumb follows the accent without a native track", async (t) => {
+  const { page, bar, slider } = await startTerminal(t);
+  assert.equal(
+    await page
+      .locator(".xterm-viewport")
+      .evaluate((el) => getComputedStyle(el).scrollbarWidth),
+    "none",
+  );
+  const opacity = () => bar.evaluate((el) => getComputedStyle(el).opacity);
+  await bar.hover({ force: true });
+  assert.equal(await opacity(), "0");
+  await fillHistory(page);
+  await slider.hover();
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.querySelector(".scrollbar.vertical"))
+        .opacity === "1",
+  );
+  const thumb = () =>
+    slider.evaluate((el) => {
+      const style = getComputedStyle(el, "::after");
+      return [
+        style.width,
+        style.backgroundColor,
+        getComputedStyle(el).backgroundColor,
+      ];
+    });
+  const before = await thumb();
+  assert.equal(before[0], "4px");
+  assert.equal(before[2], "rgba(0, 0, 0, 0)");
+  await page.locator("article[data-kind=terminal]").evaluate((el) => {
+    el.style.setProperty("--accent", "#ff0088");
+    el.style.setProperty("--text-strength", "0.6");
+  });
+  assert.notEqual((await thumb())[1], before[1]);
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.querySelector(".shell-viewport")).opacity ===
+      "0.6",
+  );
+});
+
+test("terminal scrollbar hides over idle text and in passive mode", async (t) => {
+  const { page, bar, slider } = await startTerminal(t);
+  await fillHistory(page);
+  const opacity = () => bar.evaluate((el) => getComputedStyle(el).opacity);
+  await slider.hover();
+  await page.locator(".xterm-screen").hover();
+  await page.waitForTimeout(1000);
+  assert.equal(await opacity(), "0");
+  await slider.hover();
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.querySelector(".scrollbar.vertical"))
+        .opacity === "1",
+  );
+  await page.evaluate(() => changeMode("Passive"));
+  await page.locator(".shell[inert]").waitFor();
+  assert.equal(await opacity(), "0");
+  await page.evaluate(() => output("passive output\r\n"));
+  await page.locator(".xterm-rows").getByText("passive output").waitFor();
+  assert.equal(await opacity(), "0");
+});
+
+test("wheel and thumb drag scroll history without resizing", async (t) => {
+  const { page, bar, slider } = await startTerminal(t);
+  const grid = page.locator(".xterm-screen");
+  const width = (await grid.boundingBox()).width;
+  await fillHistory(page);
+  await grid.hover();
+  await page.waitForTimeout(1000);
+  const firstLine = () =>
+    page.locator(".xterm-rows > div").first().textContent();
+  const bottom = await firstLine();
+  const resizes = await page.evaluate(() => stats.resizes);
+  await page.mouse.wheel(0, -120);
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.querySelector(".scrollbar.vertical"))
+        .opacity === "1",
+  );
+  await page.waitForFunction(
+    (previous) =>
+      document.querySelector(".xterm-rows > div").textContent !== previous,
+    bottom,
+  );
+  const afterWheel = await firstLine();
+  const box = await slider.boundingBox();
+  assert.ok(box.width > 4);
+  const x = box.x + 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 20, y - 70, { steps: 8 });
+  await page.waitForTimeout(1100);
+  assert.equal(await bar.evaluate((el) => getComputedStyle(el).opacity), "1");
+  await page.mouse.up();
+  assert.notEqual(await firstLine(), afterWheel);
+  assert.equal((await grid.boundingBox()).width, width);
+  assert.equal(await page.evaluate(() => stats.resizes), resizes);
+});
+
 test("profiles, live terminal preferences, search and background output", async (t) => {
   const { page, button, errors, b } = await launch(t);
   const settings = button("Terminal settings");

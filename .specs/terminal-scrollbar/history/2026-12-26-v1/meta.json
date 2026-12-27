@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-26-v1",
+  "taken": "2026-12-26T22:24:27.464246-03:00",
+  "version": 1,
+  "status": "implemented",
+  "behaviours": 3,
+  "implemented": 3,
+  "scenarios": 7,
+  "note": "as built",
+  "sha256": "450edb6f1ee0ab94072475e1cb82cf4ea6d8cc4d1e3627512c01faca8c2a6cfb",
+  "source": "D:\\devEnv\\lazy_desktop\\.specs\\terminal-scrollbar\\spec.yaml",
+  "approval": "current",
+  "evidence": {
+    "pass": 3,
+    "fail": 0,
+    "missing": 0,
+    "untested": 0,
+    "generated": "2026-12-26T22:24:20-03:00",
+    "stale": false,
+    "suite_exit": 0,
+    "failed_tests": 0
+  }
+}

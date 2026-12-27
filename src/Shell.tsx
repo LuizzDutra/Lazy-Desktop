@@ -24,11 +24,13 @@ type Session = {
   id?: number;
   disposed: boolean;
   observer?: ResizeObserver;
+  scrollTimer?: number;
   refit?: () => void;
 };
 function dispose(session: Session) {
   session.disposed = true;
   session.observer?.disconnect();
+  window.clearTimeout(session.scrollTimer);
   session.terminal.dispose();
   if (session.id !== undefined) void invoke("term_stop", { id: session.id });
 }
@@ -185,6 +187,15 @@ export default function Shell({
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host.current);
+    terminal.onScroll(() => {
+      const root = terminal.element;
+      if (!root || root.closest("[inert]")) return;
+      root.classList.add("scrolling");
+      window.clearTimeout(session.scrollTimer);
+      session.scrollTimer = window.setTimeout(() => {
+        root.classList.remove("scrolling");
+      }, 700);
+    });
     const resize = () => {
       if (host.current?.clientWidth && host.current.clientHeight) fit.fit();
     };
