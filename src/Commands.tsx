@@ -222,10 +222,10 @@ export function Commands(props: Props) {
           <label>
             <input
               type="checkbox"
-              checked={space.motion !== false}
-              onChange={(e) => change({ motion: e.target.checked })}
+              checked={space.motion === false}
+              onChange={(e) => change({ motion: !e.target.checked })}
             />
-            Short transitions
+            Disable short transitions
           </label>
           <WidgetAppearance
             cards={space.cards}

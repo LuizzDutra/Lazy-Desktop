@@ -257,9 +257,21 @@ test("appearance and feedback", async (t) => {
     assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
     await mode("Editing");
     await button("Settings").click();
-    await settings.getByLabel("Short transitions").uncheck();
+    const disable = settings.getByLabel("Disable short transitions");
+    assert.equal(await disable.isChecked(), false);
+    await disable.check();
     await mode("Interactive");
     assert.equal(await duration(), "0s");
+    await mode("Editing");
+    await button("Settings").click();
+    assert.equal(await disable.isChecked(), true);
+    await disable.uncheck();
+    await mode("Interactive");
+    assert.equal(await duration(), "0.12s");
+    await mode("Editing");
+    await button("Settings").click();
+    await disable.check();
+    await mode("Interactive");
   });
   await t.test("custom palette persists per workspace", async () => {
     await mode("Editing");

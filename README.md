@@ -41,7 +41,7 @@ Drag the **⠿ LD** handle to move the toolbar in interactive or edit mode. Doub
 ## Appearance and feedback
 
 - In **Edit**, select **Opacity** on a widget or choose it in **Settings → Widget opacity**. Select **Passive** or **Interactive** and adjust background, text, border and header separately. Existing layouts start with the old opacity as the background in both modes and full-strength text. Borderless Notes and Markdown keep the configured background; set it to 0% for text alone. Edit keeps the frame controls readable.
-- **Settings** offers Lagoon, Ember, Iris, Obsidian, Graphite, High Contrast and a **Custom** palette per workspace. Try full-strength text and a darker background over bright scenes. Turn off **Short transitions** for instant changes. System reduced motion also disables transitions.
+- **Settings** offers Lagoon, Ember, Iris, Obsidian, Graphite, High Contrast and a **Custom** palette per workspace. Try full-strength text and a darker background over bright scenes. Check **Disable short transitions** for instant changes. System reduced motion also disables transitions.
 - The toolbar outline indicates keyboard focus. A small dot by **LD** indicates saving, changes to the accent color on success, then disappears. If saving fails, **Retry** saves the current edits. A dot on **Widgets** means unread terminal output here; a dot on the workspace menu means unread output elsewhere.
 
 ## Widgets

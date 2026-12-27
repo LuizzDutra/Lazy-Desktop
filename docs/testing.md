@@ -20,7 +20,7 @@ Use borderless fullscreen. From a safe location, repeat the controls in the guid
 
 ## Runtime regression checks
 
-Run `npm run test:terminal` for the Chrome appearance and terminal checks with mocked IPC. On Windows, compare a Borderless note and Markdown guide over bright and dark scenes. Set Passive background to 45%, Interactive to 80% and text to 100%. Interact and release: verify both backgrounds change without fading text, controls recede, and passive clicks reach the game except on action buttons. Check that motion stops after the short transition and is absent with Short transitions off or system reduced motion enabled. Verify that WebView2 page content remains unaffected by frame settings.
+Run `npm run test:terminal` for the Chrome appearance and terminal checks with mocked IPC. On Windows, compare a Borderless note and Markdown guide over bright and dark scenes. Set Passive background to 45%, Interactive to 80% and text to 100%. Interact and release: verify both backgrounds change without fading text, controls recede, and passive clicks reach the game except on action buttons. Check that motion stops after the short transition and is absent with **Disable short transitions** checked or system reduced motion enabled. Verify that WebView2 page content remains unaffected by frame settings.
 
 The highlighted toolbar outline indicates keyboard focus, not just permission to interact. Leave the panel interactive, switch from one external window to another, click back into the panel and type. Release with Escape, the interaction shortcut, then hide in separate runs. In each case the last external window should receive focus. If you release while another window already has focus, it must keep it.
 
