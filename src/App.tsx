@@ -85,11 +85,7 @@ export default function App() {
       .catch((e) => fail(String(e)));
     const sync = () => focus(document.hasFocus());
     const escape = (e: KeyboardEvent) => {
-      if (
-        e.key === "Escape" &&
-        !(e.target instanceof Element && e.target.closest(".xterm"))
-      )
-        void release();
+      if (e.key === "Escape") void release();
     };
     window.addEventListener("focus", sync);
     window.addEventListener("blur", sync);

@@ -175,9 +175,12 @@ test("profiles, live terminal preferences, search and background output", async 
   );
   // Release/Hide buttons take focus themselves. Re-entering should restore
   // the last visible editor without a click or a second terminal launch.
-  for (const action of ["Release", "Hide"]) {
-    await button(action).click();
+  for (const action of ["Escape", "Release", "Hide"]) {
+    const input = await page.evaluate(() => stats.input.join(""));
+    if (action === "Escape") await page.keyboard.press(action);
+    else await button(action).click();
     await page.locator("nav").waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => stats.input.join("")), input);
     if (action === "Hide") {
       await page.evaluate(() => window.changeMode("Passive"));
       await page.locator(".shell:visible").waitFor();

@@ -169,6 +169,7 @@ export default function Shell({
     };
     terminal.loadAddon(session.search);
     terminal.attachCustomKeyEventHandler((e) => {
+      if (e.key === "Escape") return false;
       if (e.ctrlKey && e.shiftKey && e.code === "KeyF") {
         if (e.type === "keydown") {
           e.preventDefault();
@@ -285,7 +286,7 @@ export default function Shell({
           {status === "ended"
             ? "Session ended"
             : status === "running"
-              ? "Live · Esc goes to shell"
+              ? "Live"
               : status === "starting"
                 ? "Starting…"
                 : shellNames[settings.shell]}
