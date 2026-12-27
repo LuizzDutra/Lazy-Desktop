@@ -50,7 +50,7 @@ export function Toolbar({
   const grip = useRef<(Point & { id: number }) | null>(null);
   const popup = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  const { space } = commands;
+  const { space, doc, live } = commands;
   const close = () => {
     open(null);
     opener.current?.focus();
@@ -133,12 +133,20 @@ export function Toolbar({
     icon: ComponentProps<typeof Icon>["name"],
     label: string,
   ) {
+    const unread =
+      (id === "spaces" || id === "widgets") &&
+      doc.spaces.some(
+        (s) =>
+          (id === "widgets" ? s === space : s !== space) &&
+          s.cards.some((card) => live.get(card.id)?.unread),
+      );
     const expanded =
       panel === id || (id === "settings" && panel === "shortcuts");
     return (
       <button
         title={label}
         aria-label={label}
+        aria-description={unread ? "Unread terminal output" : undefined}
         aria-haspopup="dialog"
         aria-expanded={expanded}
         onClick={(e) => {
@@ -149,6 +157,7 @@ export function Toolbar({
         <Icon name={icon} />
         <span className={id === "spaces" ? "name" : "label"}>{label}</span>
         {id === "spaces" && <Icon name="down" />}
+        {unread && <span className="unread" title="Unread terminal output" />}
       </button>
     );
   }
@@ -156,10 +165,13 @@ export function Toolbar({
     <>
       <nav aria-label="Workspace controls" ref={nav}>
         <div className="toolbar-row">
+          <span className="save-indicator" role="status" title={status}>
+            {status && <span>{status}</span>}
+          </span>
           <button
             className="grip logo"
             aria-label="Move toolbar"
-            title={`Drag to move · Double-click to reset · ${keys} · ${status}`}
+            title={`Drag to move · Double-click to reset · ${keys}`}
             onPointerDown={(e) => {
               if (e.button !== 0 || !e.isPrimary) return;
               const rect = nav.current!.getBoundingClientRect();

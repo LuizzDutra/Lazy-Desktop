@@ -33,6 +33,7 @@ import "./App.css";
 import { lazy, Suspense } from "react";
 import { Toolbar } from "./Toolbar";
 import type { Panel } from "./Commands";
+import { paletteStyle, widgetStyle } from "./Appearance";
 import { Visibility, WidgetFrame } from "./WidgetFrame";
 import { Icon } from "./Icon";
 import { Web, restorePageFocus } from "./Web";
@@ -99,8 +100,9 @@ export default function App() {
   }, []);
   if (error)
     return (
-      <aside>
+      <aside role="alert">
         Could not load workspace: {error}{" "}
+        <button onClick={() => window.location.reload()}>Retry</button>
         <button onClick={release}>Release</button>
       </aside>
     );
@@ -169,6 +171,7 @@ function Workspace({
   const [guides, setGuides] = useState<Partial<Point>>({});
   const wheel = useRef({ time: -Infinity });
   const [status, setStatus] = useState("");
+  const [appearanceId, selectAppearance] = useState("");
   const [panel, open] = useState<Panel | null>(null);
   const [maximized, maximize] = useState<string | null>(null);
   const [remove, confirmRemove] = useState("");
@@ -253,6 +256,11 @@ function Workspace({
     y = innerHeight / 2,
     batch?: object,
   ) => change({ view: zoom(view, x, y, view.z * factor) }, batch);
+  useEffect(() => {
+    if (status !== "Saved") return;
+    const timeout = setTimeout(() => setStatus(""), 1200);
+    return () => clearTimeout(timeout);
+  }, [status]);
   const save = useRef(0);
   useEffect(() => {
     if (doc === initial) return;
@@ -265,7 +273,7 @@ function Workspace({
           await invoke("save_layout", { document: JSON.stringify(doc) });
           if (id === save.current) setStatus("Saved");
         } catch (e) {
-          setStatus(`Save failed: ${e}`);
+          if (id === save.current) setStatus(`Save failed: ${e}`);
         }
       });
     };
@@ -459,9 +467,12 @@ function Workspace({
   return (
     <main
       data-theme={space.theme}
+      style={paletteStyle(space)}
+      data-mode={mode}
+      data-motion={space.motion !== false}
       className={`${editing ? "editing" : ""} ${active && focused ? "focused" : ""}`}
       onPointerDownCapture={(e) => {
-        if ((e.target as Element).matches("footer input[type=range]"))
+        if ((e.target as Element).matches(".appearance input[type=range]"))
           slider.current = {};
       }}
       onPointerMove={move}
@@ -523,14 +534,14 @@ function Workspace({
               key={c.id}
               style={
                 full === c.id
-                  ? { opacity: c.opacity / 100 }
+                  ? widgetStyle(c, active)
                   : {
                       left: c.x,
                       top: c.y,
                       width: c.w,
                       height: c.h,
                       zIndex: index,
-                      opacity: c.opacity / 100,
+                      ...widgetStyle(c, active),
                     }
               }
             >
@@ -595,6 +606,10 @@ function Workspace({
                   removing={remove === c.id}
                   begin={begin}
                   toggle={() => toggle(c.id)}
+                  appearance={() => {
+                    selectAppearance(c.id);
+                    open("settings");
+                  }}
                   update={(delta) => update(c.id, delta)}
                   maximize={() => maximize(full ? null : c.id)}
                   remove={() =>
@@ -690,6 +705,7 @@ function Workspace({
           key={mode}
           nav={nav}
           panel={panel}
+          appearanceId={appearanceId}
           open={open}
           position={position}
           place={place}
@@ -699,7 +715,7 @@ function Workspace({
           space={space}
           editing={editing}
           keys={keys}
-          status={status}
+          status={problem ? "" : status}
           adjust={adjust}
           fitAll={fitAll}
           change={change}
@@ -713,8 +729,8 @@ function Workspace({
           }}
         />
       )}
-      {problem && (
-        <aside>
+      {problem && active && (
+        <aside role="alert">
           {status} <button onClick={() => setDoc({ ...doc })}>Retry</button>
         </aside>
       )}

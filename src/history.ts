@@ -56,6 +56,8 @@ export function travel(
       presets: target.presets,
       name: space.name,
       theme: space.theme,
+      ...(space.palette && { palette: space.palette }),
+      ...(space.motion !== undefined && { motion: space.motion }),
     },
     history: {
       ...history,

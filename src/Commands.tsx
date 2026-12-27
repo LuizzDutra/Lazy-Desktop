@@ -1,3 +1,4 @@
+import { PaletteSettings, WidgetAppearance } from "./Appearance";
 import { useState } from "react";
 import {
   createSpace,
@@ -30,6 +31,7 @@ const widgets: Record<Kind, [string, string]> = {
 
 type Props = WidgetProps & {
   panel: Panel;
+  appearanceId: string;
   doc: Layout;
   commit: (next: Layout) => void;
   shortcuts: () => void;
@@ -214,6 +216,22 @@ export function Commands(props: Props) {
               <option key={theme}>{theme}</option>
             ))}
           </select>
+          {space.theme === "Custom" && (
+            <PaletteSettings palette={space.palette} change={change} />
+          )}
+          <label>
+            <input
+              type="checkbox"
+              checked={space.motion !== false}
+              onChange={(e) => change({ motion: e.target.checked })}
+            />
+            Short transitions
+          </label>
+          <WidgetAppearance
+            cards={space.cards}
+            initial={props.appearanceId}
+            change={change}
+          />
           <button onClick={shortcuts}>
             <Icon name="settings" />
             Global shortcuts

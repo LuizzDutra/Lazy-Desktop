@@ -14,7 +14,17 @@ export function toolbarPosition(
 export type Rect = { x: number; y: number; w: number; h: number };
 export type View = { x: number; y: number; z: number };
 export const origin = { x: 0, y: 0, z: 1 };
-export const themes = ["Lagoon", "Ember", "Iris"] as const;
+export const themes = [
+  "Lagoon",
+  "Ember",
+  "Iris",
+  "Obsidian",
+  "Graphite",
+  "High Contrast",
+  "Custom",
+] as const;
+export const paletteKeys = ["background", "text", "border", "accent"] as const;
+export type Palette = Record<(typeof paletteKeys)[number], string>;
 export const kinds = [
   "note",
   "markdown",
@@ -130,7 +140,35 @@ function validTerminal(t: TerminalSettings) {
     )
   );
 }
+export const channels = ["background", "text", "border", "header"] as const;
+export type Strengths = Record<(typeof channels)[number], number>;
+export type AppearanceMode = "Interactive" | "Passive";
+
+export function strengths(card: Card, mode: AppearanceMode): Strengths {
+  return (
+    card.appearance?.[mode] ?? {
+      background: card.opacity,
+      text: 100,
+      border: 100,
+      header: 100,
+    }
+  );
+}
+
+function validStrengths(values?: Strengths) {
+  return (
+    values === undefined ||
+    channels.every(
+      (key) =>
+        Number.isFinite(values?.[key]) &&
+        values[key] >= 0 &&
+        values[key] <= 100,
+    )
+  );
+}
+
 export type Card = Rect & {
+  appearance?: Partial<Record<AppearanceMode, Strengths>>;
   terminal?: TerminalSettings;
   frame?: (typeof frames)[number];
   kind?: Kind;
@@ -148,6 +186,8 @@ export type Space = {
   id: string;
   name: string;
   theme: (typeof themes)[number];
+  motion?: boolean;
+  palette?: Palette;
   view: View;
   cards: Card[];
 };
@@ -240,10 +280,15 @@ export function duplicateSpace(space: Space, spaces: Space[]): Space {
         ...(space.groups && { groups: remap(space.groups) }),
         ...(space.presets && { presets: remap(space.presets) }),
         theme: space.theme,
+        ...(space.palette && { palette: { ...space.palette } }),
+        ...(space.motion !== undefined && { motion: space.motion }),
         id: crypto.randomUUID(),
         name,
         view: { ...space.view },
-        cards: space.cards.map((c) => ({ ...c, id: ids.get(c.id)! })),
+        cards: space.cards.map((c) => ({
+          ...structuredClone(c),
+          id: ids.get(c.id)!,
+        })),
       };
     }
   }
@@ -314,6 +359,12 @@ export function decode(raw: string): Layout {
   const valid = (c: Card) =>
     unique(c.id) &&
     upgradeTerminal(c) &&
+    (c.appearance === undefined ||
+      (c.appearance &&
+        typeof c.appearance === "object" &&
+        !Array.isArray(c.appearance) &&
+        validStrengths(c.appearance.Interactive) &&
+        validStrengths(c.appearance.Passive))) &&
     (c.locked === undefined || typeof c.locked === "boolean") &&
     (c.hidden === undefined || typeof c.hidden === "boolean") &&
     (c.kind === undefined || kinds.includes(c.kind)) &&
@@ -336,6 +387,12 @@ export function decode(raw: string): Layout {
         typeof s.name === "string" &&
         s.name.trim() &&
         themes.includes(s.theme) &&
+        (s.palette === undefined ||
+          paletteKeys.every((key) => {
+            const value = s.palette?.[key];
+            return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+          })) &&
+        (s.motion === undefined || typeof s.motion === "boolean") &&
         [s.view.x, s.view.y, s.view.z].every(Number.isFinite) &&
         s.view.z > 0 &&
         Array.isArray(s.cards) &&

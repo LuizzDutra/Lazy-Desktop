@@ -40,7 +40,7 @@ function appearance(t: TerminalSettings, fontSize: number) {
     cursorBlink: t.cursorBlink,
     cursorStyle: t.cursorStyle,
     theme: {
-      background: t.background,
+      background: `${t.background}00`,
       foreground: t.foreground,
       cursor: t.cursor,
     },
@@ -160,6 +160,7 @@ export default function Shell({
     report("");
     const terminal = new Terminal({
       ...appearance(settings, fontSize),
+      allowTransparency: true,
       linkHandler: { activate: () => {} },
     });
     const session: Session = {
@@ -364,7 +365,15 @@ export default function Shell({
           </button>
         </div>
       )}
-      {problem && <div role="alert">{problem}</div>}
+      {interactive && problem && (
+        <div role="alert">
+          {problem}
+          {status === "idle" && (
+            <button onClick={() => configure(true)}>Review settings</button>
+          )}
+          <button onClick={() => report("")}>Dismiss</button>
+        </div>
+      )}
       <div className="shell-viewport">
         <div
           ref={host}

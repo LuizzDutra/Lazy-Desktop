@@ -26,6 +26,36 @@ test("presets change only visibility; group toggles leave nonmembers alone", () 
   );
 });
 
+test("workspace copies retain validated appearance preferences", () => {
+  const space = layout.createSpace("Guide");
+  space.theme = "Custom";
+  space.palette = {
+    background: "#000000",
+    text: "#ffffff",
+    border: "#666666",
+    accent: "#ff9900",
+  };
+  space.motion = false;
+  const card = space.cards[0];
+  card.appearance = {
+    Passive: { background: 0, text: 100, header: 0, border: 40 },
+  };
+  const copy = layout.duplicateSpace(space, [space]);
+  const read = () =>
+    layout.decode(
+      JSON.stringify({ version: 1, active: copy.id, spaces: [copy] }),
+    );
+  assert.deepEqual(read().spaces[0].palette, space.palette);
+  assert.equal(copy.motion, false);
+  copy.palette.text = "url(invalid)";
+  assert.throws(read);
+  assert.equal(space.palette.text, "#ffffff");
+  copy.palette.text = "#ffffff";
+  copy.cards[0].appearance.Passive.text = 101;
+  assert.throws(read);
+  assert.equal(card.appearance.Passive.text, 100);
+});
+
 test("selection membership is local, remapped on workspace copy and pruned on removal", () => {
   const space = layout.createSpace("Game");
   const id = space.cards[0].id;

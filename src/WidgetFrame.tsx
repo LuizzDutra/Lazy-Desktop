@@ -12,6 +12,7 @@ type Props = {
   toggle: () => void;
   maximize: () => void;
   remove: () => void;
+  appearance: () => void;
   back: () => void;
   children: ReactNode;
 };
@@ -26,6 +27,7 @@ export function WidgetFrame({
   toggle,
   maximize,
   remove,
+  appearance,
   back,
   children,
 }: Props) {
@@ -129,15 +131,8 @@ export function WidgetFrame({
           <button title="Send to back" onClick={back}>
             Back
           </button>
-          <input
-            aria-label="Opacity"
-            type="range"
-            min="25"
-            max="100"
-            value={card.opacity}
-            onChange={(e) => update({ opacity: Number(e.target.value) })}
-          />
-          {card.opacity}%{resize}
+          <button onClick={appearance}>Opacity</button>
+          {resize}
         </footer>
       ) : (
         resize

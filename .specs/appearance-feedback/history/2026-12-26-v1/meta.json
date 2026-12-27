@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-26-v1",
+  "taken": "2026-12-26T21:21:44.081720-03:00",
+  "version": 1,
+  "status": "implemented",
+  "behaviours": 10,
+  "implemented": 10,
+  "scenarios": 15,
+  "note": "As built: mode-specific widget appearance, workspace palettes and feedback",
+  "sha256": "f5522cdf8ccec39c2ed953719b483b05792a4a0946ea535c29494ca7eed6f0b6",
+  "source": "D:\\devEnv\\lazy_desktop\\.specs\\appearance-feedback\\spec.yaml",
+  "approval": "current",
+  "evidence": {
+    "pass": 10,
+    "fail": 0,
+    "missing": 0,
+    "untested": 0,
+    "generated": "2026-12-26T21:21:43-03:00",
+    "stale": false,
+    "suite_exit": 0,
+    "failed_tests": 0
+  }
+}

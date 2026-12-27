@@ -22,7 +22,14 @@ export function useLayoutHistory(
   const slider = useRef<object | undefined>(undefined);
   const history = histories.current.get(space.id) ?? emptyHistory;
   function change(delta: Partial<Space>, batch?: object) {
-    if (!("name" in delta || "theme" in delta)) {
+    if (
+      !(
+        "name" in delta ||
+        "theme" in delta ||
+        "motion" in delta ||
+        "palette" in delta
+      )
+    ) {
       histories.current.set(
         space.id,
         record(

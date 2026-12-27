@@ -247,7 +247,7 @@ export function MarkdownNote({
       )}
       {interactive && problem && (
         <p className="ld-note-error" role="alert">
-          {problem}
+          {problem} <button onClick={openFile}>Choose another file</button>
         </p>
       )}
       {editing ? (

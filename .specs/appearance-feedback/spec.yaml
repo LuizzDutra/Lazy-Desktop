@@ -1,0 +1,155 @@
+spec: appearance-feedback
+title: Widget appearance and feedback
+version: 1
+status: implemented
+approval: sha256-16aafbf6a0ca57d45c64fdea1ed549e75d0f1e7f6e548e047b8e9e0e0777a4b6
+tier: standard
+objective: >
+  Keep notes and guides legible over bright and dark scenes without obscuring the game.
+  Distinguish keyboard focus, interaction, persistence and activity without persistent clutter.
+repo:
+  commands:
+    test: node --test --test-reporter=junit --test-reporter-destination=.specs/appearance-feedback/junit.xml tests/layout.test.mjs tests/terminal.browser.mjs
+    junit: .specs/appearance-feedback/junit.xml
+conventions:
+  - id: INV-1
+    rule: Appearance changes SHALL preserve passive click-through outside dedicated action buttons, keyboard routing and live sessions.
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+context:
+  - id: CTX-1
+    note: 'Assumption: retain legacy opacity as background in both modes, default other channels to full strength. Edit uses interactive styling with readable controls.'
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+  - id: CTX-2
+    note: 'Assumption: use workspace-level palette and motion preferences. Check native focus, click-through and readability on Windows separately from browser tests.'
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+behaviours:
+  - id: BEH-001
+    title: Independent widget opacity in each mode
+    status: implemented
+    rule: Each widget SHALL remember separate background, text, border and header strengths for Passive and Interactive without fading the entire widget.
+    scenarios:
+      - id: SC-001
+        given: [A legacy note with 60% opacity]
+        when: The workspace loads
+        then: [Both backgrounds use 60%, Text starts at full strength]
+      - id: SC-002
+        given: [Different values for each channel and mode saved before restart]
+        when: The user enters Interactive after restart
+        then: [The four interactive values apply independently, The passive values remain stored]
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+    tests: ["independent opacity survives reload"]
+  - id: BEH-002
+    title: Borderless notes keep their background
+    status: implemented
+    rule: Borderless Notes and Markdown SHALL use the current mode’s configured background without a border or header outside Edit.
+    scenarios:
+      - id: SC-003
+        given: [Borderless Notes and Markdown with 45% passive and 80% interactive backgrounds]
+        when: The user releases the overlay
+        then: [Both surfaces change from 80% to 45%, Neither shows a header or border]
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+    tests: ["borderless notes and Markdown inherit both backgrounds"]
+  - id: BEH-003
+    title: Explain unsupported opacity controls
+    status: implemented
+    rule: Appearance controls SHALL disable unsupported channels and explain in settings and documentation that native WebView2 page content does not inherit CSS opacity.
+    scenarios:
+      - id: SC-004
+        given: [A Web widget]
+        when: The user opens appearance controls
+        then: [Page text and page background controls are disabled with a reason, Supported frame controls remain usable]
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+    tests: ["WebView2 only offers supported frame channels"]
+  - id: BEH-004
+    title: Reveal controls on interaction
+    status: implemented
+    rule: Interactive mode SHALL reveal available controls and strengthen control contrast without overriding content opacity or frame style.
+    scenarios:
+      - id: SC-005
+        given: [A passive standard widget]
+        when: The user switches to Interactive
+        then: [Controls are visible with stronger contrast, Configured interactive text and background strengths apply]
+      - id: SC-006
+        given: [An interactive workspace]
+        when: The user releases it
+        then: [Editing controls recede, Passive action buttons remain usable]
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+    tests: ["controls recede in passive mode"]
+  - id: BEH-005
+    title: Highlight actual keyboard focus
+    status: implemented
+    rule: The overlay SHALL show a distinct keyboard focus indicator only while interactive and focused.
+    scenarios:
+      - id: SC-007
+        given: [A focused interactive overlay with a visible focus highlight]
+        when: Another application takes focus
+        then: [The highlight disappears, Interactive controls remain visible]
+    refs: [{path: src/App.tsx, symbol: App}]
+    tests: ["keyboard focus changes independently of interaction"]
+  - id: BEH-006
+    title: Optional short transitions
+    status: implemented
+    rule: Mode transitions SHALL settle within 150 ms with no idle animation and be immediate when disabled or reduced motion is requested.
+    scenarios:
+      - id: SC-008
+        given: [Transitions enabled and no reduced motion preference]
+        when: The user enters Interactive
+        then: [No overlay transition or animation remains active after 150 ms]
+      - id: SC-009
+        given: [Motion disabled in the workspace or system]
+        when: The user releases the overlay
+        then: [The passive appearance applies immediately]
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+    tests: ["motion respects preferences and stops at idle"]
+  - id: BEH-007
+    title: Shared workspace palettes
+    status: implemented
+    rule: Workspace settings SHALL retain Lagoon, Ember and Iris and offer Obsidian, Graphite, High Contrast and a saved custom palette across shared surfaces.
+    scenarios:
+      - id: SC-010
+        given: [A workspace using Lagoon]
+        when: The user opens the palette selector
+        then: [All seven choices are available, Lagoon remains selected]
+      - id: SC-011
+        given: [A saved custom palette with background, text, border and accent colors]
+        when: The user reopens the workspace
+        then: [Shared controls and widget frames use the saved colors, Other workspaces retain their own palettes]
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+    tests: ["custom palette persists per workspace", "workspace copies retain validated appearance preferences"]
+  - id: BEH-008
+    title: Quiet successful saves
+    status: implemented
+    rule: Save progress and success SHALL use a discreet accessible indicator rather than permanent status text.
+    scenarios:
+      - id: SC-012
+        given: [An edit with a pending save indicator]
+        when: The latest save succeeds
+        then: [Success is briefly indicated, The indicator returns to idle without persistent text]
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+    tests: ["save indicator returns to idle"]
+  - id: BEH-009
+    title: Contextual recovery
+    status: implemented
+    rule: Errors SHALL present an explanation and relevant recovery action near the affected operation until resolved or dismissed.
+    scenarios:
+      - id: SC-013
+        given: [Unsaved edits]
+        when: Saving fails
+        then: [The edits remain intact, A save error offers Retry]
+      - id: SC-014
+        given: [A failed save with Retry available]
+        when: Retrying succeeds
+        then: [The error clears, The latest edits are persisted]
+    refs: [{path: src/App.tsx, symbol: Workspace}]
+    tests: ["failed saves keep edits and retry the latest layout"]
+  - id: BEH-010
+    title: Discreet activity signals
+    status: implemented
+    rule: Activity indicators SHALL distinguish live, unread and ended terminals without continuous animation or interpreting output as task completion.
+    scenarios:
+      - id: SC-015
+        given: [A hidden live terminal]
+        when: Output arrives
+        then: [A compact unread marker accompanies the live state, No completion notification appears]
+    refs: [{path: src/Shell.tsx, symbol: Shell}]
+    tests: ["profiles, live terminal preferences, search and background output"]

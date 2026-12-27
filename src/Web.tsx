@@ -190,8 +190,13 @@ export function Web({
           <div ref={slot} className="web-slot">
             {error || "Opening WebView2…"}
           </div>
-          <small title={error || title}>
-            Native · {error || title || "Loading…"}
+          <small title={error || title} role={error ? "alert" : undefined}>
+            {error ? (
+              <>
+                <button onClick={() => open(address || src)}>Retry</button>
+                {error}
+              </>
+            ) : title}
           </small>
         </>
       ) : (
