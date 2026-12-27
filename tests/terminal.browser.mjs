@@ -409,7 +409,19 @@ test("profiles, live terminal preferences, search and background output", async 
   await search.fill("first");
   await search.press("Enter");
   await page.getByText("No match").waitFor({ state: "hidden" });
+  const beforeSearchEscape = await page.evaluate(() => stats.input.join(""));
   await search.press("Escape");
+  await page.locator(".xterm textarea:focus").waitFor({ state: "attached" });
+  assert.equal(
+    await page.evaluate(() => stats.input.join("")),
+    beforeSearchEscape,
+  );
+  await page.keyboard.press("Escape");
+  assert.equal(
+    await page.evaluate(() => stats.input.join("")),
+    beforeSearchEscape + "\x1b",
+  );
+  assert.ok(await button("Release").isVisible());
   await page.keyboard.type("hello");
   await page.evaluate(() => {
     stats.clipboard = "pasted";
@@ -420,10 +432,9 @@ test("profiles, live terminal preferences, search and background output", async 
   );
   // Release/Hide buttons take focus themselves. Re-entering should restore
   // the last visible editor without a click or a second terminal launch.
-  for (const action of ["Escape", "Release", "Hide"]) {
+  for (const action of ["Release", "Hide"]) {
     const input = await page.evaluate(() => stats.input.join(""));
-    if (action === "Escape") await page.keyboard.press(action);
-    else await button(action).click();
+    await button(action).click();
     await page.locator("nav").waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => stats.input.join("")), input);
     if (action === "Hide") {

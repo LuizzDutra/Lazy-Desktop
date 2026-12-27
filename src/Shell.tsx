@@ -170,7 +170,7 @@ export default function Shell({
     };
     terminal.loadAddon(session.search);
     terminal.attachCustomKeyEventHandler((e) => {
-      if (e.key === "Escape") return false;
+      if (e.key === "Escape" && !session.disposed) e.stopPropagation();
       if (e.ctrlKey && e.shiftKey && e.code === "KeyF") {
         if (e.type === "keydown") {
           e.preventDefault();
