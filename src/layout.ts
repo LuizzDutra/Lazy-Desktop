@@ -177,6 +177,7 @@ export type Card = Rect & {
   id: string;
   title: string;
   text: string;
+  trackedFile?: string;
   opacity: number;
 };
 export type Selection = { name: string; ids: string[] };
@@ -371,6 +372,10 @@ export function decode(raw: string): Layout {
     (c.frame === undefined || frames.includes(c.frame)) &&
     typeof c.title === "string" &&
     typeof c.text === "string" &&
+    (c.trackedFile === undefined ||
+      (c.kind === "markdown" &&
+        typeof c.trackedFile === "string" &&
+        c.trackedFile.length > 0)) &&
     [c.x, c.y, c.w, c.h, c.opacity].every(Number.isFinite) &&
     c.w >= minimum(c.kind).w &&
     c.h >= minimum(c.kind).h &&

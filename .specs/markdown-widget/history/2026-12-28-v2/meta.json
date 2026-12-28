@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-28-v2",
+  "taken": "2026-12-28T09:58:30.340810-03:00",
+  "version": 2,
+  "status": "implemented",
+  "behaviours": 15,
+  "implemented": 15,
+  "scenarios": 29,
+  "note": "as built",
+  "sha256": "0732c6cf02bf69893699c57f263e891b65880d2d3c9cc388a2cf311449224503",
+  "source": "D:\\devEnv\\lazy_desktop\\.specs\\markdown-widget\\spec.yaml",
+  "approval": "current",
+  "evidence": {
+    "pass": 15,
+    "fail": 0,
+    "missing": 0,
+    "untested": 0,
+    "generated": "2026-12-28T09:58:16-03:00",
+    "stale": false,
+    "suite_exit": 0,
+    "failed_tests": 0
+  }
+}

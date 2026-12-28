@@ -1,6 +1,9 @@
 // Run with npm run test:terminal. Only Tauri IPC and the clipboard are mocked.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { build } from "vite";
 import { createSpace, note } from "../src/layout.ts";
@@ -88,6 +91,27 @@ async function launch(t) {
               return "Interactive";
             case "shortcuts":
               return "Tray";
+            case "markdown_save": {
+              const file = stats.selection;
+              if (!file || file.path !== args.path) throw "File missing";
+              if (stats.delayWrite)
+                await new Promise((resolve) => {
+                  stats.commit = resolve;
+                });
+              if (stats.readOnly) throw "Read-only file";
+              if (file.content !== args.base) return file.content;
+              (stats.writes ??= []).push(args.content);
+              file.content = args.content;
+              return null;
+            }
+            case "markdown_read": {
+              const file =
+                stats.selection ?? JSON.parse(sessionStorage.disk || "null");
+              if (!file || file.path !== args.path) throw "File missing";
+              return file.content;
+            }
+            case "markdown_pick":
+              return stats.selection ?? null;
             case "load_layout":
               return sessionStorage.layout || JSON.stringify(doc);
             case "save_layout":
@@ -140,6 +164,361 @@ async function launch(t) {
   await button("Project").waitFor();
   return { page, button, errors, b };
 }
+
+test("Markdown edits persist without changing the imported file", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lazy-markdown-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "guide.md");
+  await writeFile(file, "A");
+  const { page, button } = await launch(t);
+  const widget = page.locator('article[data-kind="markdown"]:visible');
+  await widget.locator('input[type="file"]').setInputFiles(file);
+  await button("Replace").click();
+  await widget.getByTitle("Edit Markdown source").click();
+  const editor = widget.getByLabel("Markdown source");
+  assert.equal(await editor.inputValue(), "A");
+  await editor.fill("B");
+  await page.waitForFunction(() =>
+    JSON.parse(sessionStorage.layout || "null")?.spaces[0].cards.some(
+      (card) => card.kind === "markdown" && card.text === "B",
+    ),
+  );
+  await page.reload();
+  await widget.getByTitle("Edit Markdown source").click();
+  assert.equal(await editor.inputValue(), "B");
+  assert.equal(await readFile(file, "utf8"), "A");
+});
+
+test("Markdown preview formats tables and keeps embedded content inert", async (t) => {
+  const { page } = await launch(t);
+  const widget = page.locator('article[data-kind="markdown"]:visible');
+  const edit = widget.getByTitle("Edit Markdown source");
+  await edit.click();
+  await widget
+    .getByLabel("Markdown source")
+    .fill(
+      "# Guide\n\n| Name |\n| --- |\n| Skill |\n\n" +
+        "[Wiki](https://example.org) ![Map](map.png)\n\n<button>Run</button>",
+    );
+  await widget.getByTitle("Show rendered preview").click();
+  const preview = widget.locator(".ld-note-preview");
+  assert.equal(await preview.locator("h1").textContent(), "Guide");
+  assert.equal(await preview.locator("table td").textContent(), "Skill");
+  assert.match(await preview.textContent(), /Wiki \[Image: Map\]/);
+  assert.equal(await preview.locator("a, img, button").count(), 0);
+  await edit.click();
+  await page.evaluate(() => window.changeMode("Passive"));
+  await preview.locator("h1").waitFor();
+  assert.equal(await widget.locator("textarea, .ld-note-bar").count(), 0);
+});
+
+test("Markdown import validates UTF-8 and confirms replacements", async (t) => {
+  const { page, button } = await launch(t);
+  const widget = page.locator('article[data-kind="markdown"]:visible');
+  const choose = async (name, content) => {
+    const picker = page.waitForEvent("filechooser");
+    await button("Open file").click();
+    await (
+      await picker
+    ).setFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from(content),
+    });
+  };
+  await widget.getByTitle("Edit Markdown source").click();
+  const editor = widget.getByLabel("Markdown source");
+  await editor.fill("");
+  await choose("guide.markdown", "A");
+  await page.waitForFunction(
+    () => document.querySelector(".ld-note-source")?.value === "A",
+  );
+  await choose("binary.md", [0xff]);
+  assert.match(await widget.getByRole("alert").textContent(), /UTF-8/);
+  await button("Choose another file").waitFor();
+  assert.equal(await editor.inputValue(), "A");
+  await choose("new.txt", "B");
+  await button("Cancel").click();
+  assert.equal(await editor.inputValue(), "A");
+  await choose("new.txt", "B");
+  await button("Replace").click();
+  assert.equal(await editor.inputValue(), "B");
+  assert.equal(await button("Untrack").count(), 0);
+});
+
+test("Markdown tracking validates a selection and saves the association", async (t) => {
+  const { page, button } = await launch(t);
+  const widget = page.locator('article[data-kind="markdown"]:visible');
+  const track = button("Track file");
+  await button("Open file").waitFor();
+  await widget.getByTitle("Edit Markdown source").click();
+  const editor = widget.getByLabel("Markdown source");
+  await page.evaluate(() => {
+    stats.selection = { path: "C:/notes/book.pdf", content: "A" };
+  });
+  await track.click();
+  assert.match(
+    await widget.getByRole("alert").textContent(),
+    /\.md, .markdown or .txt/,
+  );
+  await page.evaluate(() => {
+    stats.selection.path = "C:/notes/guide.md";
+  });
+  await track.click();
+  await button("Cancel").click();
+  assert.equal(await editor.inputValue(), "# Guide");
+  await editor.fill("");
+  await track.click();
+  await page.waitForFunction(() =>
+    JSON.parse(sessionStorage.layout || "null")?.spaces[0].cards.some(
+      (card) => card.trackedFile === "C:/notes/guide.md" && card.text === "A",
+    ),
+  );
+  assert.equal(await editor.inputValue(), "A");
+  for (const name of ["Undo", "Redo"]) {
+    if (await button(name).count())
+      assert.equal(await button(name).isEnabled(), false);
+  }
+});
+
+async function trackGuide(t) {
+  const { page, button } = await launch(t);
+  await page.evaluate(() => {
+    stats.selection = { path: "C:\\notes\\guide.md", content: "A" };
+  });
+  await button("Track file").click();
+  await button("Replace").click();
+  const widget = page.locator('article[data-kind="markdown"]:visible');
+  await widget.getByTitle("Edit Markdown source").click();
+  const editor = widget.getByLabel("Markdown source");
+  assert.equal(await editor.inputValue(), "A");
+  return { page, widget, editor, button };
+}
+
+test("Untracking keeps the pending draft local across reload", async (t) => {
+  const { page, button, widget, editor } = await trackGuide(t);
+  await editor.fill("B");
+  await button("Untrack").click();
+  await button("Track file").waitFor();
+  await page.waitForFunction(() =>
+    JSON.parse(sessionStorage.layout || "null")?.spaces[0].cards.some(
+      (card) =>
+        card.kind === "markdown" && !card.trackedFile && card.text === "B",
+    ),
+  );
+  await page.waitForTimeout(550);
+  assert.equal(await page.evaluate(() => stats.selection.content), "A");
+  await page.evaluate(() => {
+    stats.selection.content = "C";
+  });
+  assert.equal(await editor.inputValue(), "B");
+  assert.doesNotMatch(
+    await widget.locator("header").textContent(),
+    /guide\.md/,
+  );
+  await page.reload();
+  await button("Track file").waitFor();
+  await widget.getByTitle("Edit Markdown source").click();
+  assert.equal(await editor.inputValue(), "B");
+});
+
+test("Standard Markdown header keeps a muted basename beside the title", async (t) => {
+  const { widget } = await trackGuide(t);
+  const header = widget.locator("header");
+  for (const toggle of ["Show rendered preview", "Edit Markdown source"]) {
+    await widget.getByTitle(toggle).click();
+    assert.equal(await header.locator("strong").textContent(), "Read me");
+    const filename = header.getByText("guide.md", { exact: true });
+    assert.ok(await filename.isVisible());
+    assert.doesNotMatch(await header.textContent(), /notes/);
+    const opacity = await filename.evaluate((el) =>
+      Number(getComputedStyle(el).opacity),
+    );
+    assert.ok(opacity > 0 && opacity < 1);
+  }
+});
+
+test("Tracking reloads disk instead of cached text and reports missing files", async (t) => {
+  const { page, widget, button } = await savedGuide(t);
+  await button("Undo").click();
+  assert.ok(await button("Undo").isEnabled());
+  assert.ok(await button("Redo").isEnabled());
+  await page.waitForFunction(() =>
+    sessionStorage.layout?.includes("trackedFile"),
+  );
+  await page.evaluate(() => {
+    sessionStorage.disk = JSON.stringify({ ...stats.selection, content: "C" });
+  });
+  await page.reload();
+  await widget.getByText("C", { exact: true }).waitFor();
+  await button("Untrack").waitFor();
+  for (const name of ["Undo", "Redo"]) {
+    if (await button(name).count())
+      assert.equal(await button(name).isEnabled(), false);
+  }
+  await page.evaluate(() => sessionStorage.removeItem("disk"));
+  await page.reload();
+  assert.match(await widget.getByRole("alert").textContent(), /missing/);
+  await button("Untrack").waitFor();
+});
+
+test("Tracked edits restart the 500 ms quiet period", async (t) => {
+  const { page, editor, widget } = await trackGuide(t);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await editor.fill("B");
+  await page.clock.runFor(400);
+  await editor.fill("C");
+  assert.equal(await editor.inputValue(), "C");
+  await page.clock.runFor(499);
+  assert.equal(await page.evaluate(() => stats.selection.content), "A");
+  assert.ok(await widget.getByText("Unsaved", { exact: true }).isVisible());
+  await page.clock.runFor(1);
+  assert.equal(await widget.getByText("Unsaved", { exact: true }).count(), 0);
+});
+
+test("Markdown autosave writes only changed bursts and keeps focus", async (t) => {
+  const { page, editor } = await trackGuide(t);
+  await editor.fill("B");
+  await editor.fill("A");
+  await page.waitForTimeout(550);
+  assert.deepEqual(await page.evaluate(() => stats.writes ?? []), []);
+  await editor.fill("B");
+  await editor.fill("C");
+  await page.waitForFunction(() => stats.selection.content === "C");
+  assert.deepEqual(await page.evaluate(() => stats.writes), ["C"]);
+  assert.ok(await editor.evaluate((el) => el === document.activeElement));
+});
+
+test("Failed Markdown saves keep drafts and never recreate missing files", async (t) => {
+  const { page, editor, widget } = await trackGuide(t);
+  await page.evaluate(() => {
+    stats.readOnly = true;
+  });
+  await editor.fill("B");
+  const alert = widget.getByRole("alert");
+  assert.match(await alert.textContent(), /Read-only/);
+  assert.equal(await editor.inputValue(), "B");
+  assert.equal(await page.evaluate(() => stats.selection.content), "A");
+  await page.evaluate(() => {
+    stats.readOnly = false;
+    stats.selection = null;
+  });
+  await editor.fill("C");
+  await widget.getByText(/missing/).waitFor();
+  assert.equal(await editor.inputValue(), "C");
+  assert.equal(await page.evaluate(() => stats.selection), null);
+  await page.evaluate(() => {
+    stats.selection = { path: "C:\\notes\\guide.md", content: "A" };
+  });
+  await editor.fill("D");
+  await page.waitForFunction(() => stats.selection.content === "D");
+  assert.equal(await alert.count(), 0);
+  assert.deepEqual(await page.evaluate(() => stats.writes), ["D"]);
+});
+
+async function savedGuide(t) {
+  const tracked = await trackGuide(t);
+  for (const text of ["B", "C"]) {
+    await tracked.editor.fill(text);
+    await tracked.page.waitForFunction(
+      (value) => stats.selection.content === value,
+      text,
+    );
+  }
+  return tracked;
+}
+
+test("Markdown Undo writes the previous saved version", async (t) => {
+  const { page, editor, button } = await savedGuide(t);
+  for (const text of ["B", "A"]) {
+    await button("Undo").click({ timeout: 1500 });
+    assert.equal(await editor.inputValue(), text);
+    assert.equal(await page.evaluate(() => stats.selection.content), text);
+  }
+  assert.equal(await button("Undo").isEnabled(), false);
+  assert.deepEqual(await page.evaluate(() => stats.writes), [
+    "B",
+    "C",
+    "B",
+    "A",
+  ]);
+});
+
+test("Markdown Redo follows saves until a new edit branches history", async (t) => {
+  const { page, editor, button } = await savedGuide(t);
+  await editor.press("Control+z");
+  await button("Redo").click({ timeout: 1500 });
+  assert.equal(await editor.inputValue(), "C");
+  assert.equal(await page.evaluate(() => stats.selection.content), "C");
+  assert.equal(await button("Redo").isEnabled(), false);
+  await button("Undo").click();
+  await editor.fill("D");
+  assert.equal(await button("Redo").isEnabled(), false);
+  await page.waitForFunction(() => stats.selection.content === "D");
+  assert.equal(await button("Redo").isEnabled(), false);
+  await editor.press("Control+z");
+  assert.equal(await editor.inputValue(), "B");
+  await editor.press("Control+y");
+  assert.equal(await editor.inputValue(), "D");
+});
+
+test("External Markdown revisions refresh preview and reset save history", async (t) => {
+  const { page, widget, button } = await savedGuide(t);
+  await button("Undo").click();
+  await widget.getByTitle("Show rendered preview").click();
+  await page.evaluate(() => {
+    stats.selection.content = "# External";
+  });
+  await widget
+    .getByRole("heading", { name: "External" })
+    .waitFor({ timeout: 3000 });
+  for (const name of ["Undo", "Redo"])
+    assert.equal(await button(name).isEnabled(), false);
+  assert.deepEqual(await page.evaluate(() => stats.writes), ["B", "C", "B"]);
+});
+
+test("External changes beat pending edits, in-flight saves and stale Undo", async (t) => {
+  const { page, editor, button } = await trackGuide(t);
+  const expectExternal = async (value) => {
+    await page.waitForFunction(
+      (v) => document.querySelector(".ld-note-source")?.value === v,
+      value,
+    );
+    for (const name of ["Undo", "Redo"])
+      assert.equal(await button(name).isEnabled(), false);
+    assert.equal(await page.evaluate(() => stats.selection.content), value);
+  };
+  await editor.fill("B");
+  await page.evaluate(() => {
+    stats.selection.content = "C";
+  });
+  await expectExternal("C");
+  await page.evaluate(() => {
+    stats.delayWrite = true;
+  });
+  await editor.fill("D");
+  await page.waitForFunction(() => !!stats.commit);
+  await editor.fill("newer draft");
+  await page.evaluate(() => {
+    stats.selection.content = "E";
+    stats.delayWrite = false;
+    stats.commit();
+  });
+  await expectExternal("E");
+  await page.waitForTimeout(600);
+  assert.deepEqual(await page.evaluate(() => stats.writes ?? []), []);
+  await editor.fill("F");
+  await page.waitForFunction(() => stats.selection.content === "F");
+  await page.evaluate(() => {
+    stats.selection.content = "G";
+    Array.from(document.querySelectorAll(".ld-note-bar button"))
+      .find((el) => el.textContent === "Undo")
+      .click();
+  });
+  await expectExternal("G");
+  assert.deepEqual(await page.evaluate(() => stats.writes), ["F"]);
+});
 
 test("appearance and feedback", async (t) => {
   const { page, button, errors } = await launch(t);

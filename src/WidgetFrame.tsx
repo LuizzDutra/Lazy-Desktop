@@ -35,6 +35,10 @@ export function WidgetFrame({
   const interactive = mode === "Interactive";
   const title = card.title || "Untitled";
   const frame = card.frame ?? "Standard";
+  const filename =
+    frame === "Standard" && card.kind === "markdown"
+      ? card.trackedFile?.split(/[\\/]/).pop()
+      : undefined;
   const resize = !full && canDrag(mode, "resize", card) && (
     <button
       className="resize"
@@ -109,6 +113,11 @@ export function WidgetFrame({
           ) : (
             <>
               <strong>{title}</strong>
+              {filename && (
+                <span className="tracked-filename" title={filename}>
+                  {filename}
+                </span>
+              )}
               {interactive && (
                 <>
                   <button

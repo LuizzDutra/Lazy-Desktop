@@ -665,8 +665,29 @@ function Workspace({
                   ) : c.kind === "markdown" ? (
                     <MarkdownNote
                       text={c.text}
+                      trackedFile={c.trackedFile}
+                      onTrack={(trackedFile, text) =>
+                        update(c.id, { trackedFile, text })
+                      }
                       interactive={interactive(s, c)}
-                      onChange={(text) => update(c.id, { text })}
+                      onChange={(text) =>
+                        setDoc((d) => ({
+                          ...d,
+                          spaces: d.spaces.map((space) =>
+                            space.id !== s.id
+                              ? space
+                              : {
+                                  ...space,
+                                  cards: space.cards.map((card) =>
+                                    card.id === c.id &&
+                                    card.trackedFile === c.trackedFile
+                                      ? { ...card, text }
+                                      : card,
+                                  ),
+                                },
+                          ),
+                        }))
+                      }
                     />
                   ) : (
                     <textarea

@@ -23,6 +23,7 @@ mod buttons;
 mod controls;
 mod displays;
 mod focus;
+mod markdown;
 mod mode;
 mod storage;
 mod surface;
@@ -125,6 +126,9 @@ pub fn run() {
             passive,
             edit,
             current_mode,
+            markdown::markdown_pick,
+            markdown::markdown_read,
+            markdown::markdown_save,
             storage::load_layout,
             storage::save_layout,
             surface::hit_regions,

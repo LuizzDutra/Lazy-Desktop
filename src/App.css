@@ -438,6 +438,17 @@ header strong {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+header .tracked-filename {
+  min-width: 0;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  filter: grayscale(1);
+  opacity: 0.72;
+  font-size: 12px;
+}
 main:not(.editing) [data-frame="Compact"] header {
   min-height: 29px;
   padding-block: 1px;

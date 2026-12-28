@@ -1,0 +1,283 @@
+spec: markdown-widget
+title: Markdown widget — local notes and tracked files
+version: 2
+status: implemented
+approval: sha256-e36ac98d24dba5659165f0df39149c81b9c101a36e9878455399261f92a0f2bf
+tier: machine
+link_style: explicit
+objective: Preserve workspace notes and one-time imports while allowing a widget to edit a file shared with other editors.
+repo:
+  commands:
+    test: node --test --test-reporter=junit --test-reporter-destination=.specs/markdown-widget/junit.xml tests/layout.test.mjs tests/terminal.browser.mjs
+    junit: .specs/markdown-widget/junit.xml
+context:
+  - id: CTX-1
+    note: Existing behaviour covers source editing, preview, focus restoration and one-time import. Tracking and file history are proposed additions.
+    refs: [{path: src/Notes.tsx, symbol: MarkdownNote}, {path: README.md}]
+  - id: CTX-2
+    note: npm test covers layout only. The combined gate includes the browser tests with mocked IPC. Real file permissions, competing writes and change notifications also need native Windows verification.
+    refs: [{path: package.json}, {path: tests/terminal.browser.mjs}]
+  - id: CTX-3
+    note: 'Assumptions: Track file uses the same validation and replacement safeguards as Open file. Untrack before choosing another file. Untracking retains the draft without flushing it.'
+  - id: CTX-4
+    note: 'Assumptions: debounce for 500 ms. History is per tracking session, starts with the loaded text and resets on external changes. Undo and Redo require no pending edits and write immediately. Shutdown during an in-flight save is outside this draft.'
+conventions:
+  - id: INV-1
+    rule: An external revision newer than the base of any widget write SHALL take precedence, including during autosave, undo and redo. The widget SHALL NOT overwrite it with a stale revision.
+  - id: INV-2
+    rule: Only a successful content-changing edit save SHALL append a history step and clear the redo branch. History navigation SHALL move the position without appending a step.
+  - id: INV-3
+    rule: An unreadable, missing or invalid tracked file SHALL produce a visible error and block writes, including recreation, until the file can be checked again or the user untracks it.
+  - id: INV-4
+    rule: An untracked Interactive widget SHALL offer separate Open file and Track file controls. Both SHALL reject unreadable, unsupported or invalid UTF-8 files without changing the local note and offer another selection with the error reason.
+machine:
+  initial: local
+  states:
+    - {id: local, name: Workspace only}
+    - {id: synced, name: Tracking — no pending edits}
+    - {id: pending, name: Tracking — unsaved edits}
+  transitions:
+    - {id: T-1, from: local, to: local, event: Edit local source}
+    - {id: T-2, from: local, to: local, event: Import a copy}
+    - {id: T-3, from: local, to: synced, event: Track file, guard: Valid file and replacement authorized}
+    - {id: T-4, from: [synced, pending], to: local, event: Untrack}
+    - {id: T-5, from: [synced, pending], to: pending, event: Edit tracked source}
+    - {id: T-6, from: pending, to: synced, event: Debounce expires, guard: Unchanged base and successful save or no difference}
+    - {id: T-7, from: pending, to: pending, event: Autosave fails}
+    - {id: T-8, from: synced, to: synced, event: Undo a save}
+    - {id: T-9, from: synced, to: synced, event: Redo a save}
+    - {id: T-10, from: synced, to: synced, event: External file revision}
+    - {id: T-11, from: pending, to: synced, event: External revision wins conflict}
+    - {id: T-12, from: synced, to: synced, event: Restart with saved file association}
+behaviours:
+  - id: BEH-001
+    title: Edit a workspace note
+    status: implemented
+    transition: T-1
+    tests: ["Markdown edits persist without changing the imported file"]
+    rule: WHEN the user edits untracked source in Interactive mode THE SYSTEM SHALL autosave the text to the workspace only.
+    scenarios:
+      - id: SC-001
+        given: A local note imported from guide.md contains A
+        when: The user changes A to B in Edit
+        then: [The workspace restores B after reload, guide.md still contains A]
+  - id: BEH-002
+    title: Render source safely
+    status: implemented
+    tests: ["Markdown preview formats tables and keeps embedded content inert"]
+    rule: WHILE not editing source THE SYSTEM SHALL render Markdown with GitHub-style formatting, inert link labels, image placeholders and no raw HTML rendering.
+    scenarios:
+      - id: SC-002
+        given: The source contains a heading, a table, a link, an image and an HTML button
+        when: The user selects Preview
+        then: [The heading and table are formatted, The link label is not clickable, A text placeholder replaces the image, No HTML button appears]
+      - id: SC-003
+        given: The editor contains a Markdown heading
+        when: The overlay becomes passive
+        then: [The heading is rendered without source or file controls]
+  - id: BEH-003
+    title: Resume editing at the previous caret
+    status: implemented
+    tests: ["profiles, live terminal preferences, search and background output"]
+    refs: [{path: tests/terminal.browser.mjs}]
+    rule: WHEN interaction resumes after hiding an active Markdown editor THE SYSTEM SHALL restore source focus and the previous selection within the current text.
+    scenarios:
+      - id: SC-004
+        given: The overlay was hidden with the caret after Hello and interaction has resumed
+        when: The user types an exclamation mark without clicking
+        then: [The editor contains Hello!]
+  - id: BEH-004
+    title: Import a copy without tracking
+    status: implemented
+    transition: T-2
+    tests: ["Markdown import validates UTF-8 and confirms replacements"]
+    rule: WHEN Open file receives a valid UTF-8 .md, .markdown or .txt file THE SYSTEM SHALL import its text once, requiring Replace before overwriting nonempty source.
+    refs: [{path: src/Notes.tsx, symbol: readNoteFile}]
+    scenarios:
+      - id: SC-005
+        given: An empty widget
+        when: The user opens guide.markdown
+        then: [The file text appears immediately without tracking]
+      - id: SC-006
+        given: A replacement prompt for new.txt over existing source
+        when: The user selects Cancel
+        then: [The existing source remains unchanged]
+      - id: SC-007
+        given: A replacement prompt for new.txt over existing source
+        when: The user selects Replace
+        then: [The source contains the text from new.txt without tracking]
+      - id: SC-008
+        given: A local note containing A
+        when: The user opens binary.md with invalid UTF-8
+        then: [A remains visible and untracked, A UTF-8 error offers another selection]
+  - id: BEH-006
+    title: Track a file
+    status: implemented
+    transition: T-3
+    tests: ["Markdown tracking validates a selection and saves the association"]
+    rule: WHEN the user authorizes tracking a supported file THE SYSTEM SHALL persist the file association and load its UTF-8 text as the initial saved version without writing to the file, requiring confirmation for nonempty notes.
+    scenarios:
+      - id: SC-010
+        given: An empty Interactive note and guide.md containing A
+        when: The user selects guide.md through Track file beside the separate Open file control
+        then: [The source is A, guide.md is tracked without modification, Undo and Redo are unavailable]
+      - id: SC-011
+        given: A nonempty note awaiting confirmation to track guide.md
+        when: The user cancels
+        then: [The original note remains local and unchanged]
+      - id: SC-009
+        given: A local note containing A
+        when: The user chooses a .pdf for tracking
+        then: [A remains untracked, The supported extensions are shown]
+  - id: BEH-016
+    title: Resume tracking without restoring history
+    status: implemented
+    after: [BEH-006]
+    transition: T-12
+    tests: ["Tracking reloads disk instead of cached text and reports missing files"]
+    rule: WHEN the application restarts with a saved file association THE SYSTEM SHALL resume tracking automatically from the current file contents without restoring undo or redo history or writing cached text back.
+    scenarios:
+      - id: SC-027
+        given: The widget tracked guide.md with undo and redo available and guide.md changed to C while the app was closed
+        when: The application restarts
+        then: [The widget tracks guide.md and shows C without prompting, Undo and Redo are unavailable, The file remains unchanged]
+      - id: SC-028
+        given: The tracked file was removed while the app was closed
+        when: The application restarts
+        then: [The association remains with a missing file error, No file is recreated, Undo and Redo are unavailable]
+  - id: BEH-007
+    title: Untrack without writing back
+    status: implemented
+    after: [BEH-006]
+    transition: T-4
+    tests: ["Untracking keeps the pending draft local across reload"]
+    rule: WHEN the user untracks THE SYSTEM SHALL retain the displayed source as a workspace note and remove the persisted association, stopping synchronization and clearing file history.
+    scenarios:
+      - id: SC-012
+        given: A tracked file contains A and B is waiting for autosave
+        when: The user untracks before the delay expires
+        then: [The workspace keeps B, The file still contains A after the delay, The filename and file history controls are gone]
+      - id: SC-013
+        given: The widget was untracked with source A
+        when: Another editor saves B to the former file
+        then: [The widget still shows A]
+      - id: SC-029
+        given: The user untracked guide.md with local text A and the file now contains B
+        when: The application restarts
+        then: [The note remains untracked with text A]
+  - id: BEH-008
+    title: Keep the filename beside the Standard title
+    status: implemented
+    tests: ["Standard Markdown header keeps a muted basename beside the title"]
+    after: [BEH-006]
+    refs: [{path: src/WidgetFrame.tsx, symbol: WidgetFrame}]
+    rule: WHILE tracking in a Standard frame THE SYSTEM SHALL show the basename beside the unchanged widget title in a grayish color with lower contrast than the title.
+    scenarios:
+      - id: SC-014
+        given: A Standard widget titled Guide tracks notes/build.md in Preview
+        when: The user switches to source editing
+        then: [Guide and build.md remain visible together, build.md has lower contrast against the header than Guide, The directory is not shown]
+  - id: BEH-009
+    title: Debounce tracked edits
+    status: implemented
+    after: [BEH-006]
+    transition: T-5
+    tests: ["Tracked edits restart the 500 ms quiet period"]
+    rule: WHEN tracked source changes THE SYSTEM SHALL show the edit immediately and restart a 500 ms quiet period before autosave.
+    scenarios:
+      - id: SC-015
+        given: The file contains A and B was typed 400 ms ago
+        when: The user changes B to C
+        then: [C appears immediately, The file remains A for the next 499 ms]
+  - id: BEH-010
+    title: Save one version per burst
+    status: implemented
+    after: [BEH-009]
+    transition: T-6
+    tests: ["Markdown autosave writes only changed bursts and keeps focus"]
+    rule: WHEN the quiet period expires against an unchanged file THE SYSTEM SHALL save the latest changed source as one undoable version without requiring Preview or loss of focus.
+    scenarios:
+      - id: SC-016
+        given: A was edited through B to C in one burst
+        when: The last edit has been idle for 500 ms
+        then: [The file contains C, The preceding history version is A, The editor stays open]
+      - id: SC-017
+        given: The user reverted to A within the first burst
+        when: The quiet period ends
+        then: [The file remains A, Undo remains unavailable]
+  - id: BEH-011
+    title: Keep failed saves unsaved
+    status: implemented
+    after: [BEH-010]
+    transition: T-7
+    tests: ["Failed Markdown saves keep drafts and never recreate missing files"]
+    rule: WHEN autosave fails THE SYSTEM SHALL report the failure and keep the editable draft without recording a successful save.
+    scenarios:
+      - id: SC-018
+        given: A read-only file contains A and the source is B
+        when: Autosave is denied
+        then: [The file remains A, B remains editable with a save error, No history step is added]
+      - id: SC-019
+        given: The file was deleted while B was pending
+        when: Autosave becomes due
+        then: [The file is not recreated, B remains available with a missing file error]
+  - id: BEH-012
+    title: Undo one saved revision
+    status: implemented
+    transition: T-8
+    tests: ["Markdown Undo writes the previous saved version"]
+    after: [BEH-010]
+    rule: WHEN Undo is available and selected THE SYSTEM SHALL restore the preceding saved version in both widget and file and enable Redo.
+    scenarios:
+      - id: SC-020
+        given: The widget saved B then C after loading A
+        when: The user selects Undo
+        then: [The file and widget contain B, Redo offers C, Another Undo can restore A]
+  - id: BEH-013
+    title: Redo one undone save
+    status: implemented
+    transition: T-9
+    tests: ["Markdown Redo follows saves until a new edit branches history"]
+    after: [BEH-012]
+    rule: WHEN Redo is available and selected THE SYSTEM SHALL restore the next saved version in both widget and file.
+    scenarios:
+      - id: SC-021
+        given: C was undone to B
+        when: The user selects Redo
+        then: [The file and widget contain C, Redo is unavailable]
+      - id: SC-022
+        given: C was undone to B and D is pending
+        when: D saves successfully
+        then: [Redo cannot restore C, Undo offers B]
+  - id: BEH-014
+    title: Follow external changes automatically
+    status: implemented
+    transition: T-10
+    tests: ["External Markdown revisions refresh preview and reset save history"]
+    after: [BEH-006]
+    rule: WHEN another editor changes a tracked file with no pending edits THE SYSTEM SHALL automatically display the new text as a fresh history baseline without writing it back.
+    scenarios:
+      - id: SC-023
+        given: The widget previews saved B with A in history
+        when: Another editor replaces the file with C
+        then: [Preview renders C without reopening, Undo and Redo are unavailable, The external file is not rewritten]
+  - id: BEH-015
+    title: Give external changes priority over stale saves
+    status: implemented
+    transition: T-11
+    tests: ["External changes beat pending edits, in-flight saves and stale Undo"]
+    after: [BEH-010, BEH-014]
+    rule: WHEN a conflicting external revision appears before a widget write commits THE SYSTEM SHALL discard the conflicting draft without retaining a recoverable copy and display the external revision as the new history baseline.
+    scenarios:
+      - id: SC-024
+        given: The file was A and local B is waiting for autosave
+        when: An external editor saves C
+        then: [The source updates to C, The file remains C past the original deadline, B cannot be recovered through history or a retained draft]
+      - id: SC-025
+        given: Autosave of B based on A is underway
+        when: External C reaches disk before B commits
+        then: [The file and widget end at C even if notification is delayed, No retry restores B]
+      - id: SC-026
+        given: Undo would restore A from B but external C is already on disk
+        when: The user selects Undo before the change notification arrives
+        then: [The file remains C, The widget shows C with no stale undo or redo steps]

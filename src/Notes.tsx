@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useTrackedFile } from "./useTrackedFile";
 import "./notes.css";
 
 type TextSelection = { start: number; end: number };
 type NoteFile = Pick<File, "name" | "arrayBuffer">;
-type PendingImport = { name: string; content: string };
+type PendingImport = { name: string; content: string; path?: string };
 
 export const noteFileAccept = ".md,.markdown,.txt,text/markdown,text/plain";
 
@@ -54,14 +56,20 @@ const markdownComponents: Components = {
 };
 
 export function MarkdownNote({
-  text,
+  text: savedText,
+  trackedFile,
+  onTrack,
   interactive,
   onChange,
 }: {
   text: string;
+  trackedFile?: string;
+  onTrack: (path: string | undefined, content: string) => void;
   interactive: boolean;
   onChange: (value: string) => void;
 }) {
+  const session = useTrackedFile(trackedFile, savedText, onChange);
+  const text = session?.draft ?? session?.base ?? savedText;
   const [source, setSource] = useState(false);
   const [pending, setPending] = useState<PendingImport | null>(null);
   const [problem, setProblem] = useState("");
@@ -140,25 +148,46 @@ export function MarkdownNote({
     picker.current?.click();
   };
 
-  const choose = async (file: File) => {
+  const apply = (selection: PendingImport) => {
+    if (selection.path) onTrack(selection.path, selection.content);
+    else onChange(selection.content);
+  };
+
+  const [trackingRequest, setTrackingRequest] = useState(false);
+  const choose = async (file?: File) => {
+    setTrackingRequest(!file);
     const ticket = ++request.current;
     setReading(true);
     setProblem("");
     setPending(null);
     try {
-      const content = await readNoteFile(file);
-      if (ticket !== request.current) return;
-      if (latest.current.length > 0) {
-        setPending({ name: file.name, content });
+      let selection: PendingImport;
+      if (file) {
+        selection = { name: file.name, content: await readNoteFile(file) };
       } else {
-        onChange(content);
+        const result = await invoke<{ path: string; content: string } | null>(
+          "markdown_pick",
+        );
+        if (!result) return;
+        const name = result.path.split(/[\\/]/).pop()!;
+        if (!noteFilePattern.test(name)) {
+          throw new Error(
+            "Unsupported file type. Choose a .md, .markdown or .txt file.",
+          );
+        }
+        selection = { ...result, name };
       }
+      if (ticket !== request.current) return;
+      if (latest.current.length > 0) setPending(selection);
+      else apply(selection);
     } catch (e) {
       if (ticket !== request.current) return;
       setProblem(
-        e instanceof Error && e.message
+        e instanceof Error
           ? e.message
-          : "Could not open that file.",
+          : typeof e === "string"
+            ? e
+            : "Could not open that file.",
       );
     } finally {
       if (ticket === request.current) setReading(false);
@@ -173,10 +202,9 @@ export function MarkdownNote({
 
   const accept = () => {
     if (!pending) return;
-    const { content } = pending;
     setPending(null);
     setProblem("");
-    onChange(content);
+    apply(pending);
   };
 
   return (
@@ -187,16 +215,53 @@ export function MarkdownNote({
     >
       {interactive && (
         <div className="ld-note-bar">
-          <button
-            type="button"
-            className="ld-note-action"
-            title="Import a local Markdown or text file"
-            disabled={reading}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={openFile}
-          >
-            {reading ? "Reading…" : "Open file"}
-          </button>
+          {session?.timer !== undefined && <small>Unsaved</small>}
+          {session &&
+            [-1, 1].map((delta) => (
+              <button
+                key={delta}
+                type="button"
+                className="ld-note-action"
+                disabled={!session.canMove(delta)}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => void session.save(delta)}
+              >
+                {delta < 0 ? "Undo" : "Redo"}
+              </button>
+            ))}
+          {trackedFile ? (
+            <button
+              type="button"
+              className="ld-note-action"
+              onPointerDown={(e) => e.stopPropagation()}
+              disabled={session?.saving}
+              onClick={() => onTrack(undefined, text)}
+            >
+              Untrack
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="ld-note-action"
+                title="Import a local Markdown or text file"
+                disabled={reading}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={openFile}
+              >
+                {reading && !trackingRequest ? "Reading…" : "Open file"}
+              </button>
+              <button
+                type="button"
+                className="ld-note-action"
+                disabled={reading}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => void choose()}
+              >
+                {reading && trackingRequest ? "Reading…" : "Track file"}
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="ld-note-toggle"
@@ -225,7 +290,10 @@ export function MarkdownNote({
           aria-label="Confirm file import"
         >
           <span>
-            Replace current note with <strong>{pending.name}</strong>?
+            {pending.path
+              ? "Replace current note and track "
+              : "Replace current note with "}
+            <strong>{pending.name}</strong>?
           </span>
           <button
             type="button"
@@ -245,9 +313,17 @@ export function MarkdownNote({
           </button>
         </div>
       )}
+      {(session?.error || session?.readError) && (
+        <p className="ld-note-error" role="alert">
+          {session.error || session.readError}
+        </p>
+      )}
       {interactive && problem && (
         <p className="ld-note-error" role="alert">
-          {problem} <button onClick={openFile}>Choose another file</button>
+          {problem}{" "}
+          <button onClick={trackingRequest ? () => void choose() : openFile}>
+            Choose another file
+          </button>
         </p>
       )}
       {editing ? (
@@ -256,8 +332,16 @@ export function MarkdownNote({
           className="ld-note-source"
           aria-label="Markdown source"
           placeholder="Write Markdown…"
+          readOnly={!!trackedFile && session?.base === undefined}
           spellCheck
           value={text}
+          onKeyDown={(e) => {
+            if (!session || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+            const key = e.key.toLowerCase();
+            if (key !== "z" && key !== "y") return;
+            e.preventDefault();
+            void session.save(key === "y" || e.shiftKey ? 1 : -1);
+          }}
           onSelect={(e) => remember(e.currentTarget)}
           onClick={(e) => remember(e.currentTarget)}
           onKeyUp={(e) => remember(e.currentTarget)}
@@ -272,7 +356,8 @@ export function MarkdownNote({
           onChange={(e) => {
             const el = e.currentTarget;
             remember(el);
-            onChange(el.value);
+            if (session) session.edit(el.value);
+            else onChange(el.value);
           }}
         />
       ) : (

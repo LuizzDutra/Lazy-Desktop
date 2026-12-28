@@ -44,6 +44,8 @@ export function travel(
     // Text edits have their own native history. Never rewind notes or web navigation.
     if (!existing) return c;
     const restored = { ...c, title: existing.title, text: existing.text };
+    if (existing.kind === "markdown")
+      restored.trackedFile = existing.trackedFile;
     if (existing.terminal) restored.terminal = existing.terminal;
     return restored;
   });
