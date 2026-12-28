@@ -757,6 +757,8 @@ test("terminal thumb follows the accent without a native track", async (t) => {
     "none",
   );
   const opacity = () => bar.evaluate((el) => getComputedStyle(el).opacity);
+  await bar.waitFor({ state: "visible" });
+  await bar.scrollIntoViewIfNeeded();
   await bar.hover({ force: true });
   assert.equal(await opacity(), "0");
   await fillHistory(page);
