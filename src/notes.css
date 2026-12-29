@@ -9,6 +9,28 @@
   overflow: hidden;
 }
 
+[data-note-scroll]::-webkit-scrollbar {
+  width: 10px;
+  background: transparent;
+}
+
+[data-note-scroll]::-webkit-scrollbar-thumb {
+  background: transparent;
+  background-clip: padding-box;
+  border: solid transparent;
+  border-width: 0 2px 0 4px;
+  border-radius: 6px;
+}
+
+[data-note-scroll="true"]:is(.scrolling, .scroll-edge)::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+[data-note-scroll="true"]::-webkit-scrollbar-thumb:hover,
+[data-note-scroll="true"]::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--accent) 80%, transparent);
+}
+
 .ld-note--passive {
   pointer-events: none;
   user-select: none;

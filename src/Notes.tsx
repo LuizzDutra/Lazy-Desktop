@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { Element, Root } from "hast";
 import { useTrackedFile } from "./useTrackedFile";
 import "./notes.css";
 
@@ -32,7 +33,119 @@ export async function readNoteFile(file: NoteFile): Promise<string> {
   }
 }
 
+const scrollTimers = new WeakMap<HTMLElement, number>();
+
+export function noteScrollbar(interactive: boolean) {
+  return {
+    "data-note-scroll": interactive,
+    onScroll({ currentTarget: el }: React.UIEvent<HTMLElement>) {
+      el.classList.add("scrolling");
+      window.clearTimeout(scrollTimers.get(el));
+      scrollTimers.set(
+        el,
+        window.setTimeout(() => el.classList.remove("scrolling"), 700),
+      );
+    },
+    onPointerMove(event: React.PointerEvent<HTMLElement>) {
+      const el = event.currentTarget;
+      const rect = el.getBoundingClientRect();
+      const edge = ((el.offsetWidth - el.clientWidth) * rect.width) / el.offsetWidth;
+      el.classList.toggle("scroll-edge", rect.right - event.clientX <= edge);
+    },
+    onPointerLeave({ currentTarget: el }: React.PointerEvent<HTMLElement>) {
+      el.classList.remove("scroll-edge");
+    },
+  };
+}
+
 const remarkPlugins = [remarkGfm];
+
+function markSourceLines() {
+  function visit(parent: Root | Element) {
+    for (const child of parent.children) {
+      if (child.type !== "element") continue;
+      if (
+        child.position &&
+        /^(p|h[1-6]|pre|li|tr|blockquote|hr)$/.test(child.tagName)
+      ) {
+        child.properties.dataLine = child.position.start.line - 1;
+      }
+      visit(child);
+    }
+  }
+  return visit;
+}
+
+const rehypePlugins = [markSourceLines];
+
+type Anchor = { line: number; y: number };
+
+function previewAnchors(el: HTMLElement, lines: number) {
+  const anchors: Anchor[] = [{ line: 0, y: 0 }];
+  const rect = el.getBoundingClientRect();
+  const scale = el.offsetHeight / rect.height;
+  for (const block of el.querySelectorAll<HTMLElement>("[data-line]")) {
+    const line = Number(block.dataset.line);
+    const y = (block.getBoundingClientRect().top - rect.top) * scale + el.scrollTop;
+    const last = anchors[anchors.length - 1];
+    if (line > last.line && y > last.y) anchors.push({ line, y });
+  }
+  anchors.push({ line: lines, y: el.scrollHeight });
+  return anchors;
+}
+
+function interpolate(x: number, a: number, b: number, from: number, to: number) {
+  return from + ((x - a) / (b - a)) * (to - from);
+}
+
+function sourceAnchors(el: HTMLTextAreaElement) {
+  const mirror = document.createElement("div");
+  mirror.className = "ld-note-source";
+  Object.assign(mirror.style, {
+    position: "absolute",
+    visibility: "hidden",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "break-word",
+    width: `${el.clientWidth}px`,
+  });
+  const rows = el.value.split("\n").map((line) => {
+    const row = document.createElement("div");
+    row.textContent = line || "\u200b";
+    mirror.append(row);
+    return row;
+  });
+  el.after(mirror);
+  const anchors = rows.map((row, line) => ({ line, y: row.offsetTop }));
+  mirror.remove();
+  anchors.push({ line: rows.length, y: el.scrollHeight });
+  return anchors;
+}
+
+function anchorsFor(el: HTMLElement, lines: number) {
+  return el instanceof HTMLTextAreaElement
+    ? sourceAnchors(el)
+    : previewAnchors(el, lines);
+}
+
+function visibleLine(el: HTMLElement, lines: number) {
+  if (!el.scrollTop) return 0;
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) return lines;
+  const center = el.scrollTop + el.clientHeight / 2;
+  const anchors = anchorsFor(el, lines);
+  const i = anchors.findIndex((anchor) => anchor.y >= center);
+  if (i <= 0) return 0;
+  const a = anchors[i - 1], b = anchors[i];
+  return interpolate(center, a.y, b.y, a.line, b.line);
+}
+
+function scrollToLine(el: HTMLElement, lines: number, line: number) {
+  if (line <= 0) return 0;
+  if (line >= lines) return el.scrollHeight;
+  const anchors = anchorsFor(el, lines);
+  const i = anchors.findIndex((anchor) => anchor.line >= line);
+  const a = anchors[i - 1], b = anchors[i];
+  return interpolate(line, a.line, b.line, a.y, b.y) - el.clientHeight / 2;
+}
 
 // Links and images are rendered as inert text placeholders. Dropping the URL
 // transform as well keeps references out of the DOM even if a renderer slips.
@@ -79,12 +192,19 @@ export function MarkdownNote({
   const picker = useRef<HTMLInputElement>(null);
   const selection = useRef<TextSelection | null>(null);
   const restore = useRef(false);
+  const preview = useRef<HTMLDivElement>(null);
+  const scroll = useRef<{
+    line: number;
+    lines: number;
+    restoredTop?: number;
+  } | null>(null);
   const composing = useRef(false);
   const latest = useRef(text);
   const request = useRef(0);
 
   useLayoutEffect(() => {
     latest.current = text;
+    scroll.current = null;
   }, [text]);
 
   useEffect(() => {
@@ -130,17 +250,26 @@ export function MarkdownNote({
     }
   }, [editing, text]);
 
+  useLayoutEffect(() => {
+    const el = editing ? area.current : preview.current;
+    const saved = scroll.current;
+    if (!el || !saved) return;
+    el.scrollTop = scrollToLine(el, saved.lines, saved.line);
+    saved.restoredTop = el.scrollTop;
+  }, [editing]);
+
   const remember = (el: HTMLTextAreaElement) => {
     selection.current = { start: el.selectionStart, end: el.selectionEnd };
   };
 
   const toggle = () => {
-    if (editing) {
-      setSource(false);
-    } else {
-      restore.current = true;
-      setSource(true);
+    const el = editing ? area.current : preview.current;
+    if (el && el.scrollTop !== scroll.current?.restoredTop) {
+      const lines = text.split(/\r\n?|\n/).length;
+      scroll.current = { line: visibleLine(el, lines), lines };
     }
+    restore.current = !editing;
+    setSource(!editing);
   };
 
   const openFile = () => {
@@ -328,6 +457,7 @@ export function MarkdownNote({
       )}
       {editing ? (
         <textarea
+          {...noteScrollbar(interactive)}
           ref={area}
           className="ld-note-source"
           aria-label="Markdown source"
@@ -361,9 +491,14 @@ export function MarkdownNote({
           }}
         />
       ) : (
-        <div className="ld-note-preview">
+        <div
+          ref={preview}
+          className="ld-note-preview"
+          {...noteScrollbar(interactive)}
+        >
           <Markdown
             remarkPlugins={remarkPlugins}
+            rehypePlugins={rehypePlugins}
             skipHtml
             urlTransform={dropUrl}
             components={markdownComponents}

@@ -37,7 +37,7 @@ import { paletteStyle, widgetStyle } from "./Appearance";
 import { Visibility, WidgetFrame } from "./WidgetFrame";
 import { Icon } from "./Icon";
 import { Web, restorePageFocus } from "./Web";
-import { Clock, MarkdownNote } from "./Notes";
+import { Clock, MarkdownNote, noteScrollbar } from "./Notes";
 import type { SessionState } from "./layout";
 const Shell = lazy(() => import("./Shell"));
 
@@ -691,6 +691,7 @@ function Workspace({
                     />
                   ) : (
                     <textarea
+                      {...noteScrollbar(interactive(s, c))}
                       aria-label={c.title || "Note"}
                       readOnly={mode !== "Interactive"}
                       placeholder="Write a note…"

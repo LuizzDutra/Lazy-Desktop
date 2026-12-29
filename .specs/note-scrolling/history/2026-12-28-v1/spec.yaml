@@ -1,0 +1,54 @@
+spec: note-scrolling
+title: Notes and Markdown scrolling
+version: 1
+status: implemented
+approval: sha256-00b3aa20790f66c11aa11ed1793cf7bdfbc94f042262df0666f67d96955c7167
+tier: micro
+objective: Match terminal scrolling and keep the current Markdown passage in view across mode switches.
+repo:
+  commands:
+    test: node --test --test-reporter=junit --test-reporter-destination=.specs/note-scrolling/junit.xml tests/layout.test.mjs tests/terminal.browser.mjs
+    junit: .specs/note-scrolling/junit.xml
+    link_style: explicit
+behaviours:
+  - id: BEH-001
+    title: Match the terminal scrollbar
+    status: implemented
+    tests: [Note scrollbars match the terminal]
+    rule: Notes and both Markdown views SHALL show the terminal's draggable translucent 4px accent thumb during scrolling or right-edge hover only when interactive and overflowing.
+    scenarios:
+      - id: SC-001
+        given: [An overflowing interactive note or Markdown view]
+        when: The user scrolls or hovers at the right edge
+        then: [The thumb appears without track or arrows, It brightens on hover or drag]
+      - id: SC-002
+        given: [The thumb is visible]
+        when: The user stops scrolling away from the edge
+        then: [The thumb disappears within one second]
+      - id: SC-003
+        given: [A visible thumb]
+        when: The user drags it downward
+        then: [Later text becomes visible]
+    refs: [{path: src/App.tsx}, {path: src/Notes.tsx, symbol: MarkdownNote}, {path: src/shell.css}]
+  - id: BEH-002
+    title: Edit the passage being read
+    status: implemented
+    tests: [Markdown Edit keeps the visible heading]
+    rule: Edit SHALL keep the corresponding source passage visible even when rendered and source heights differ.
+    scenarios:
+      - id: SC-004
+        given: [A later heading is visible in preview, The old selection is at the beginning]
+        when: The user presses Edit
+        then: [The editor has focus and the later heading is still visible]
+    refs: [{path: src/Notes.tsx, symbol: MarkdownNote}]
+  - id: BEH-003
+    title: Preview the passage being edited
+    status: implemented
+    tests: [Markdown Preview follows the edited passage]
+    rule: Preview SHALL show the passage currently visible in the editor rather than reverting to an earlier position.
+    scenarios:
+      - id: SC-005
+        given: [The user scrolled to and edited the final paragraph]
+        when: The user presses Preview
+        then: [The rendered final paragraph remains visible]
+    refs: [{path: src/Notes.tsx, symbol: MarkdownNote}]

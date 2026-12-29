@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-28-v1",
+  "taken": "2026-12-28T21:45:28.911086-03:00",
+  "version": 1,
+  "status": "implemented",
+  "behaviours": 3,
+  "implemented": 3,
+  "scenarios": 5,
+  "note": "as built",
+  "sha256": "f19585f0153ee6fd48955e6919da1e405bfd2a1eba9fabe721c0560c1d472086",
+  "source": "D:\\devEnv\\lazy_desktop\\.specs\\note-scrolling\\spec.yaml",
+  "approval": "current",
+  "evidence": {
+    "pass": 3,
+    "fail": 0,
+    "missing": 0,
+    "untested": 0,
+    "generated": "2026-12-28T21:45:15-03:00",
+    "stale": false,
+    "suite_exit": 0,
+    "failed_tests": 0
+  }
+}

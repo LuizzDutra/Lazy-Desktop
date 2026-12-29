@@ -165,6 +165,82 @@ async function launch(t) {
   return { page, button, errors, b };
 }
 
+test("Note scrollbars match the terminal", async (t) => {
+  const { page } = await launch(t);
+  const note = page.getByRole("textbox", { name: "Scratchpad" });
+  const editor = page.getByLabel("Markdown source");
+  const long = "Paragraph\n\n".repeat(120);
+  await note.fill(long);
+  await page.getByTitle("Edit Markdown source").click();
+  await editor.fill(long);
+  const preview = page.locator(".ld-note-preview:visible");
+  for (const view of [note, editor, preview]) {
+    if (view === preview) await page.getByTitle("Show rendered preview").click();
+    await view.evaluate((el) => {
+      el.scrollTop = 80;
+    });
+    await page.waitForFunction((el) => {
+      const thumb = getComputedStyle(el, "::-webkit-scrollbar-thumb");
+      return thumb.backgroundColor !== "rgba(0, 0, 0, 0)";
+    }, await view.elementHandle());
+    const width = await view.evaluate((el) => {
+      const thumb = getComputedStyle(el, "::-webkit-scrollbar-thumb");
+      return (
+        parseFloat(getComputedStyle(el, "::-webkit-scrollbar").width) -
+        parseFloat(thumb.borderLeftWidth) - parseFloat(thumb.borderRightWidth)
+      );
+    });
+    assert.equal(width, 4);
+  }
+  await page.waitForTimeout(1000);
+  const idle = await note.evaluate((el) =>
+    getComputedStyle(el, "::-webkit-scrollbar-thumb").backgroundColor,
+  );
+  assert.equal(idle, "rgba(0, 0, 0, 0)");
+});
+
+test("Markdown Edit keeps the visible heading", async (t) => {
+  const { page } = await launch(t);
+  await page.getByTitle("Edit Markdown source").click();
+  const editor = page.getByLabel("Markdown source");
+  await editor.fill("Line\n".repeat(100) + "\n# Target\n\n" + "Later\n\n".repeat(100));
+  await editor.evaluate((el) => el.setSelectionRange(0, 0));
+  await page.getByTitle("Show rendered preview").click();
+  await page.getByText("Target", { exact: true }).evaluate((el) =>
+    el.scrollIntoView({ block: "center" }),
+  );
+  await page.getByTitle("Edit Markdown source").click();
+  assert.ok(await editor.evaluate((el) => {
+    const y = 12 + 101 * parseFloat(getComputedStyle(el).lineHeight) - el.scrollTop;
+    return document.activeElement === el && y >= 0 && y < el.clientHeight;
+  }));
+});
+
+test("Markdown Preview follows the edited passage", async (t) => {
+  const { page } = await launch(t);
+  const edit = page.getByTitle("Edit Markdown source");
+  const show = page.getByTitle("Show rendered preview");
+  const editor = page.getByLabel("Markdown source");
+  const preview = page.locator(".ld-note-preview:visible");
+  await edit.click();
+  await editor.fill("Line\n".repeat(100) + "\n# Target\n\n" + "Later\n\n".repeat(100));
+  await editor.evaluate((el) => {
+    el.scrollTop = 101 * parseFloat(getComputedStyle(el).lineHeight) - el.clientHeight / 2;
+  });
+  await show.click();
+  assert.ok(await preview.evaluate((el) => {
+    const target = el.querySelector("h1").getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    return target.top >= rect.top && target.bottom <= rect.bottom;
+  }));
+  await edit.click();
+  assert.ok(await editor.evaluate((el) => el.scrollTop > 1800));
+  await editor.press("Control+End");
+  await editor.pressSequentially("Final paragraph");
+  await show.click();
+  assert.ok(await preview.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop <= 1));
+});
+
 test("Markdown edits persist without changing the imported file", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "lazy-markdown-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
